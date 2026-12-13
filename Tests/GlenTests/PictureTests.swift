@@ -17,6 +17,8 @@ import Testing
     #expect(value == 0x1919)
     #expect(VideoInput(value).name == "Thunderbolt")
     #expect(VideoInput(0x1019).name == "0x1019")
+    #expect(VideoInput(0x1019).menuTitle == "Unknown")
+    #expect(VideoInput(value).menuTitle == "Thunderbolt")
     #expect(throws: BridgeError.self) { try DDC.input.set(0x19) }
     #expect(throws: BridgeError.self) { try DDC.input.decode(Array(reply.dropLast())) }
 }

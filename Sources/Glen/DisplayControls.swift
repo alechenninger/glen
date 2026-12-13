@@ -24,16 +24,24 @@ struct DisplayControls: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            if let brightness = display.brightness {
+            if display.inactive {
+                VStack(alignment: .leading, spacing: 5) {
+                    PanelLabel(title: "Display inactive", symbol: "pause.circle")
+                    Text("Controls resume automatically.")
+                        .font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else if let brightness = display.brightness {
                 HardwareSlider(title: "Brightness", symbol: "sun.max.fill", relay: brightness)
                 HStack {
                     Text(watch.started == nil ? "Input Source" : "Auto-refresh paused")
                     Spacer()
-                    Text(display.input).lineLimit(1)
+                    Text(display.input?.menuTitle ?? (display.loading ? "Reading…" : "Unavailable")).lineLimit(1)
                 }
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
-                .help("Active video input, read from the monitor")
+                .help(display.input?.name ?? "Active video input, read from the monitor")
             } else if let problem = display.problem {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(problem).lineLimit(2)
@@ -88,66 +96,6 @@ struct PictureControls: View {
             Text(title).foregroundStyle(.secondary)
             Spacer()
             Text(value).monospacedDigit()
-        }
-    }
-}
-
-@MainActor
-final class DisplayModel: ObservableObject {
-    @Published private(set) var loading = true
-    @Published var brightness: LevelRelay?
-    @Published var contrast: LevelRelay?
-    @Published var input = "Reading…"
-    @Published var snapshot: DisplaySnapshot?
-    @Published var firmware: Int?
-    @Published var problem: String?
-    private var panel: Monitor?
-
-    var subtitle: String {
-        guard let snapshot else { return "U3224KB" }
-        let resolution = snapshot.pixelsWide == 6144 && snapshot.pixelsHigh == 3456
-            ? "6K" : "\(snapshot.pixelsWide) × \(snapshot.pixelsHigh)"
-        return "U3224KB  ·  \(resolution) at \(refreshRate)"
-    }
-
-    var refreshRate: String {
-        let rate = Double(snapshot?.milliHz ?? 0) / 1000
-        return rate > 0 ? rate.formatted(.number.precision(.fractionLength(0...2))) + " Hz" : "Variable"
-    }
-
-    func connect() async {
-        loading = true
-        defer { if !Task.isCancelled { loading = false } }
-        problem = nil
-        do {
-            let identity = try await Task.detached { try Monitor.discover() }.value
-            try Task.checkCancellation()
-            let monitor = panel.flatMap { $0.identity == identity ? $0 : nil } ?? Monitor(identity: identity)
-            let value = try await monitor.read()
-            try Task.checkCancellation()
-            panel = monitor
-            snapshot = try? DisplaySnapshot.capture(Native.display(identity))
-            brightness = LevelRelay(panel: monitor, feature: .brightness, level: value)
-
-            // Optional reads must not keep the user from adjusting brightness.
-            let code = try? await monitor.read(.input)
-            try Task.checkCancellation()
-            input = code.map { VideoInput($0).name } ?? "Unavailable"
-            let level = try? await monitor.read(.contrast)
-            try Task.checkCancellation()
-            contrast = level.map { LevelRelay(panel: monitor, feature: .contrast, level: $0) }
-            let version = try? await monitor.read(.firmware)
-            try Task.checkCancellation()
-            firmware = version
-        } catch {
-            guard !Task.isCancelled else { return }
-            panel = nil
-            brightness = nil
-            contrast = nil
-            snapshot = nil
-            firmware = nil
-            input = "Unavailable"
-            problem = error.localizedDescription
         }
     }
 }

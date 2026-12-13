@@ -44,5 +44,7 @@ struct VideoInput {
     init(_ code: Int) { self.code = code }
 
     // Only this complete response has been matched to a known physical cable.
-    var name: String { code == 0x1919 ? "Thunderbolt" : String(format: "0x%04X", code) }
+    private var knownName: String? { code == 0x1919 ? "Thunderbolt" : nil }
+    var menuTitle: String { knownName ?? "Unknown" }
+    var name: String { knownName ?? String(format: "0x%04X", code) }
 }

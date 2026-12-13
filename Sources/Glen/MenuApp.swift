@@ -26,24 +26,26 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     let menu = NSMenu(title: "Glen")
     private let picture = NSMenu(title: "Picture & Display")
     private let camera = NSMenu(title: "Webcam")
-    private let display = DisplayModel()
+    private let display: DisplayModel
     private let webcam = WebcamModel()
     // An explicitly started USB watch can outlive the menu bar popover.
     private let watch = USBWatch()
     private var displayTask: Task<Void, Never>?
-    private var watchChanges: AnyCancellable?
+    private var subscriptions = Set<AnyCancellable>()
+    private var showingMenu = false
     private var showingPicture = false
 
-    override init() {
+    init(display: DisplayModel = DisplayModel()) {
+        self.display = display
         super.init()
         for list in [menu, picture, camera] { list.autoenablesItems = false }
         menu.delegate = self
         picture.delegate = self
         // Hovering over Webcam must never initiate a USB control transfer.
         // Also stop the open menu's display reads when a watch begins.
-        watchChanges = watch.$started.sink { [weak self] start in
+        watch.$started.sink { [weak self] start in
             if start != nil { self?.displayTask?.cancel() }
-        }
+        }.store(in: &subscriptions)
 
         menu.addItem(hosted("Glen", height: 52, content: DisplayHeader(display: display)))
         menu.addItem(.separator())
@@ -60,11 +62,24 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         picture.addItem(hosted("Contrast and display details", height: 175,
                                content: PictureControls(display: display)))
         camera.addItem(hosted("Webcam controls", content: WebcamSection(model: webcam, watch: watch)))
+
+        display.$inactive.sink { [weak self] inactive in
+            guard let self else { return }
+            menu.item(withTitle: picture.title)?.isEnabled = !inactive
+        }.store(in: &subscriptions)
+        NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
+            .sink { [weak self] _ in
+                guard let self, display.updateAvailability() else { return }
+                displayTask?.cancel()
+                if showingMenu && watch.started == nil { loadDisplay(poll: true) }
+            }.store(in: &subscriptions)
     }
 
     func menuWillOpen(_ menu: NSMenu) {
-        if menu === self.menu && watch.started == nil {
-            loadDisplay(poll: true)
+        if menu === self.menu {
+            showingMenu = true
+            display.updateAvailability()
+            if watch.started == nil { loadDisplay(poll: true) }
         } else if menu === picture {
             showingPicture = true
         }
@@ -72,6 +87,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
     func menuDidClose(_ menu: NSMenu) {
         if menu === self.menu {
+            showingMenu = false
             displayTask?.cancel()
             displayTask = nil
         }
@@ -126,10 +142,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             // immediately. Only the read loop belongs to this menu session.
             while poll && !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(2)) } catch { return }
-                try? await display.brightness?.refresh()
-                if !Task.isCancelled, self?.showingPicture == true {
-                    try? await display.contrast?.refresh()
-                }
+                await display.poll(includeContrast: self?.showingPicture == true)
             }
         }
     }

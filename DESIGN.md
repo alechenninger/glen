@@ -18,6 +18,12 @@ The 0.2 panel expanded in place. Collapsing a section could leave its top edge b
 
 Monitor polling follows the menu delegate’s open and close events. Closing the menu stops polling and allows a pending user edit to finish. An explicitly enabled USB watch belongs to the app and continues until disabled or the app quits. Starting a watch cancels the polling task and suppresses automatic display reads on subsequent menu opens. Explicit display refreshes and edits remain available.
 
+### Screen Sharing and display sleep
+
+During a virtual-only Screen Sharing session, the monitor remained on Thunderbolt at 40 Gb/s and its external display service was still present. Core Graphics listed only the virtual desktop. The menu checks for exactly one active, awake U3224KB among the online displays, then matches its serial to the hardware EDID. A virtual main screen can coexist with an active U3224KB. The native brightness experiment retains its separate single-display restriction.
+
+Opening the menu, changing screen configuration and polling all recheck this selection. A change retires the old sliders, discards pending edits and clears readings. The display actor also checks the active screen before sending each DDC packet. Returning to the physical desktop starts with a fresh hardware read. Closing the menu or switching desktops never restores a saved brightness value.
+
 An earlier design study included presets, which are out of scope. Input switching needs a verified second source and a way back to the Mac.
 
 Leave audio to macOS. The selected USB audio device already exposes volume and mute for both output and input. Keyboard shortcuts or [App Intents](https://developer.apple.com/videos/play/wwdc2025/260/) could be added independently of the native brightness experiment.

@@ -67,14 +67,23 @@ import Testing
     #expect(await panel.contrastWrites == [99])
 }
 
-private actor MemoryPanel: PicturePanel {
+actor MemoryPanel: PicturePanel {
+    private(set) var reads = [DDC]()
     private(set) var writes = [Int]()
     private(set) var contrastWrites = [Int]()
     private var contrast = 100
     private var value = 70
     private var locked = false
 
-    func read(_ feature: DDC) -> Int { feature == .contrast ? contrast : value }
+    func read(_ feature: DDC) -> Int {
+        reads.append(feature)
+        switch feature {
+        case .brightness: return value
+        case .contrast: return contrast
+        case .input: return 0x1919
+        case .firmware: return 0x4107
+        }
+    }
 
     func setAndRead(_ level: Int, for feature: DDC) -> Int {
         if feature == .contrast {

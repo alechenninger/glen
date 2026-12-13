@@ -6,18 +6,29 @@ import IOKit
 actor Monitor {
     let identity: DisplayIdentity
     private let expected: [UInt8]
+    private let desktop: DesktopDisplay?
 
-    init(identity: DisplayIdentity, temporary: Bool = false) {
+    init(identity: DisplayIdentity, temporary: Bool = false, desktop: DesktopDisplay? = nil) {
         self.identity = identity
         expected = temporary ? identity.temporary : identity.original
+        self.desktop = desktop
+    }
+
+    static func forMenu(_ desktop: DesktopDisplay) async throws -> Monitor {
+        try await Task.detached {
+            try desktop.requireActive()
+            let identity = try discover()
+            guard desktop.matches(identity) else { throw BridgeError("The active monitor does not match the connected panel.") }
+            return Monitor(identity: identity, desktop: desktop)
+        }.value
     }
 
     func read(_ feature: DDC = .brightness) throws -> Int {
-        try Link.find(expected).read(feature)
+        try Link.find(expected, desktop: desktop).read(feature)
     }
 
     func setAndRead(_ level: Int, for feature: DDC = .brightness) throws -> Int {
-        let link = try Link.find(expected)
+        let link = try Link.find(expected, desktop: desktop)
         try link.sendTwice(feature.set(level))
         usleep(210_000)
         return try link.read(feature)
@@ -43,8 +54,10 @@ actor Monitor {
 private struct Link {
     let service: CFTypeRef
     let bytes: [UInt8]
+    let desktop: DesktopDisplay?
 
-    static func find(_ expected: [UInt8]? = nil) throws -> Link {
+    static func find(_ expected: [UInt8]? = nil, desktop: DesktopDisplay? = nil) throws -> Link {
+        try desktop?.requireActive()
         let api = try AV.api.get()
         var iterator: io_iterator_t = 0
         guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("DCPAVServiceProxy"), &iterator) == 0
@@ -65,7 +78,7 @@ private struct Link {
             } else {
                 guard (try? DisplayIdentity(bytes)) != nil else { continue }
             }
-            matches.append(Link(service: service, bytes: bytes))
+            matches.append(Link(service: service, bytes: bytes, desktop: desktop))
         }
         guard matches.count == 1 else {
             throw BridgeError("Expected one matching U3224KB. Found \(matches.count).")
@@ -79,10 +92,15 @@ private struct Link {
             do {
                 try sendTwice(feature.get)
                 usleep(60_000)
+                try desktop?.requireActive()
                 var reply = [UInt8](repeating: 0, count: 12)
                 try check(api.read(service, 0x37, 0x51, &reply, 12))
+                try desktop?.requireActive()
                 return try feature.decode(reply)
-            } catch where attempt < 3 { continue }
+            } catch where attempt < 3 {
+                try desktop?.requireActive()
+                continue
+            }
         }
         throw BridgeError("The display did not reply.")
     }
@@ -91,6 +109,9 @@ private struct Link {
         let api = try AV.api.get()
         for _ in 0..<2 {
             usleep(60_000)
+            // A slider commit may already be queued when the desktop changes.
+            // Keep this check next to each transfer, including the paired send.
+            try desktop?.requireActive()
             try packet.withUnsafeBytes {
                 try check(api.write(service, 0x37, 0x51, $0.baseAddress!, UInt32($0.count)))
             }

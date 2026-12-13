@@ -16,7 +16,12 @@ struct Glen {
         do {
             switch Array(CommandLine.arguments.dropFirst()) {
             case ["--guard"]: try await Rollback.watch()
-            case ["--status"]: try await Experiment().status()
+            case ["--status"]:
+                if DesktopDisplay.currentDell() == nil {
+                    print("Dell U3224KB · Display inactive. Skipped hardware queries.")
+                } else {
+                    try await Experiment().status()
+                }
             case ["--video-errors"]:
                 let report = try await VideoReport.recent(since: .distantPast)
                 let local = DateFormatter()

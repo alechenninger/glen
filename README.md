@@ -11,9 +11,11 @@ Glen is an independent project unaffiliated with Dell Inc. Dell does not sponsor
 Open `Glen.app` and click the sunrise display icon in the menu bar. Move the pointer over **Picture & Display** or **Webcam** to open a side menu. Move back into the main menu to switch controls. The arrow keys also navigate the menus, and Escape dismisses them. Keep DDC/CI enabled in the monitor’s **Others** menu. This build targets one U3224KB over Thunderbolt.
 
 - **Brightness** adjusts the backlight. **Picture & Display** includes hardware contrast, resolution, scaling, refresh rate, HDR status and the raw firmware code. Each visible display slider checks its hardware level every two seconds. Changes are read back after writing.
-- **Input Source** shows the active video input. Thunderbolt has been identified on this setup. Other responses appear as codes until verified. Video switching and USB KVM switching are deferred.
+- **Input Source** shows the active video input. Thunderbolt has been identified on this setup. Unverified inputs show **Unknown** with the full code in the tooltip. Video switching and USB KVM switching are deferred.
 - **Webcam** opens without contacting the camera. Choose **Load Webcam Controls** to read zoom, autofocus, automatic white balance and anti-flicker. Turning off an automatic mode reveals its manual control if available. Settings affect the camera across apps. The submenu keeps the last reading until you choose **Refresh** or edit a setting.
 - **Refresh Display** (⌘R), **Displays Settings…** (⌘,) and **Quit Glen** (⌘Q) are available directly in the main menu. Refresh Display leaves webcam settings alone. Glen does not change display identification, gamma, HDR, or color profiles during normal use.
+
+**Display inactive** appears when macOS has no single awake, active U3224KB. This can happen during high-performance Screen Sharing even with the Thunderbolt cable attached. The menu hides brightness and input, disables **Picture & Display** and stops sending display commands. **Webcam** stays available. Controls refresh from hardware when the monitor returns to the desktop and the menu is open, unless the USB watch is pausing automatic reads. A second virtual screen can coexist with an active U3224KB.
 
 The app has no login item, network service or camera preview. It never opens a video or audio stream.
 
@@ -53,7 +55,7 @@ Quit the menu app before running hardware tests. Display diagnostics target a si
 
 | Command following `Glen.app/Contents/MacOS/Glen` | Behavior |
 | --- | --- |
-| `--status` | Read brightness, contrast, video input, firmware code, display mode, ICC fingerprint and native capability flags. |
+| `--status` | Report an inactive display without hardware queries. With the U3224KB as the sole active and online screen, read brightness, contrast, video input, firmware code, display mode, ICC fingerprint and native capability flags. |
 | `--camera-status` | Read webcam settings, allowed ranges and USB link speed. |
 | `--video-errors` | Show local USB video nonresponse times and the last logged stream format for the past hour. This can run alongside the menu app without contacting the camera. |
 | `--test-contrast` | Lower contrast by one point, restore it with the rollback process and verify both contrast and brightness. |

@@ -12,6 +12,7 @@ class LevelRelay: ObservableObject {
     var allowed: Set<Int>?
     private var state: BrightnessState
     private let panel: any PicturePanel
+    private var invalidated = false
 
     init(panel: any PicturePanel, feature: DDC, level: Int) {
         self.feature = feature
@@ -23,13 +24,13 @@ class LevelRelay: ObservableObject {
     var confirmed: Int { state.confirmed }
 
     func change(_ value: Int) {
-        guard allowed?.contains(value) ?? true else { return }
+        guard !invalidated, allowed?.contains(value) ?? true else { return }
         state.request(value)
         level = state.displayed
     }
 
     func refresh() async throws {
-        guard !busy else { return }
+        guard !invalidated, !busy else { return }
         busy = true
         defer { busy = false }
         do {
@@ -41,6 +42,7 @@ class LevelRelay: ObservableObject {
                 } else {
                     actual = try await panel.read(feature)
                 }
+                guard !invalidated else { return }
                 let correction = state.observe(actual)
                 level = state.displayed
                 if let correction {
@@ -57,6 +59,12 @@ class LevelRelay: ObservableObject {
             issue = error.localizedDescription
             throw error
         }
+    }
+
+    /// A detached slider may still have a queued edit or an outstanding poll.
+    func invalidate() {
+        invalidated = true
+        state.disconnect()
     }
 
     /// The optional native brightness bridge also reports changes to macOS.
