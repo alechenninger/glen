@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import Testing
 @testable import Glen
 
@@ -9,6 +10,16 @@ import Testing
     #expect(controller.menu.title == "Glen")
     #expect(controller.menu.items.first?.title == "Glen")
     #expect(DisplayModel().subtitle == "U3224KB")
+}
+
+@MainActor
+@Test func displayHeaderFitsTwoLinesWithRoomForVerticalPadding() throws {
+    _ = NSApplication.shared
+    let controller = StatusMenu()
+    let row = try #require(controller.menu.items.first?.view)
+    let content = NSHostingView(rootView: DisplayHeader(display: DisplayModel()))
+    #expect(row.frame.height <= 44)
+    #expect(content.fittingSize.height + 8 <= row.frame.height)
 }
 
 @MainActor

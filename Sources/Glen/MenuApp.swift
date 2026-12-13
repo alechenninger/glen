@@ -56,7 +56,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             }
         }.store(in: &subscriptions)
 
-        menu.addItem(hosted("Glen", height: 52, content: DisplayHeader(display: display)))
+        menu.addItem(hosted("Glen", height: 44, content: DisplayHeader(display: display)))
         menu.addItem(.separator())
         menu.addItem(hosted("Brightness and input", height: 76, content: DisplayControls(display: display, watch: watch)))
         menu.addItem(.separator())

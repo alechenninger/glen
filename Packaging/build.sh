@@ -15,11 +15,16 @@ mkdir -p "$app/Contents/MacOS" "$resources" "$icons"
 cp Packaging/Info.plist "$app/Contents/"
 cp .build/xcode/release/Glen "$app/Contents/MacOS/"
 
-# Keep a single master image and build both standard and Retina sizes.
+# Finder masks the edges, so both masters fill the square. Choose by point
+# size so Retina lists get the same simplified sunrise as standard displays.
 for size in 16 32 128 256 512; do
+    artwork=Packaging/GlenDisplay.png
+    if (( size <= 32 )); then
+        artwork=Packaging/GlenSunrise.png
+    fi
     base="$icons/icon_${size}x$size"
-    sips -z "$size" "$size" Packaging/Glen.png --out "$base.png" >/dev/null
-    sips -z "$((size * 2))" "$((size * 2))" Packaging/Glen.png --out "$base@2x.png" >/dev/null
+    sips -z "$size" "$size" "$artwork" --out "$base.png" >/dev/null
+    sips -z "$((size * 2))" "$((size * 2))" "$artwork" --out "$base@2x.png" >/dev/null
 done
 iconutil -c icns "$icons" -o "$resources/Glen.icns"
 cp LICENSE "$resources/"

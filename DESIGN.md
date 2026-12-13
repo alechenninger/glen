@@ -14,6 +14,8 @@ The native experiment and the standalone panel use the same logic to coalesce ab
 
 AppKit attaches an [NSMenu](https://developer.apple.com/documentation/appkit/nsstatusitem/menu) to the display status item. System menu rows provide highlighting, keyboard navigation and side menus. SwiftUI supplies the monitor header, sliders, readouts and webcam controls through [custom menu item views](https://developer.apple.com/documentation/appkit/nsmenuitem/view). The menu bar app has no Dock icon.
 
+The menu bar uses a monochrome sunrise symbol. The menu itself opens with two lines of text for Glen and the display details. Finder gets a simplified sunrise at 16 and 32 points and the full monitor at larger icon sizes. Both images fill the square so macOS can round the corners. The README keeps its own rounded artwork.
+
 The 0.2 panel expanded in place. Collapsing a section could leave its top edge below the menu bar. The main menu now reserves a stable area for brightness and the active input even while the monitor is responding. Picture details and webcam controls have independent submenus. Only the webcam item changes height as manual controls and diagnostics appear. AppKit positions all three menus.
 
 Monitor polling follows the menu delegate’s open and close events. Closing the menu stops polling and allows a pending user edit to finish. An explicitly enabled USB watch belongs to the app and continues until disabled or the app quits. Starting a watch cancels the polling task and suppresses automatic display reads on subsequent menu opens. Explicit display refreshes and edits remain available.

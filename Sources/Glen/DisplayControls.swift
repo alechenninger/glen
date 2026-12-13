@@ -4,17 +4,12 @@ struct DisplayHeader: View {
     @ObservedObject var display: DisplayModel
 
     var body: some View {
-        HStack(spacing: 10) {
-            Image(nsImage: Bundle.main.image(forResource: "Glen") ?? MenuApp.statusIcon)
-                .resizable().scaledToFit().frame(width: 44, height: 44)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Glen").font(.system(size: 13, weight: .semibold))
-                Text(display.subtitle).font(.system(size: 11)).foregroundStyle(.secondary)
-                    .lineLimit(1).minimumScaleFactor(0.85)
-            }
-            Spacer(minLength: 0)
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Glen").font(.system(size: 13, weight: .semibold))
+            Text(display.subtitle).font(.system(size: 11)).foregroundStyle(.secondary)
+                .lineLimit(1).minimumScaleFactor(0.85)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
