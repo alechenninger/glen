@@ -1,14 +1,6 @@
 # Glen design notes
 
-**Glen controls the U3224KB backlight over DDC/CI.** On December 12, 2026, the connected monitor reported 70%, accepted a change to 69%, and returned to 70%. Two independent reads confirmed the restoration. The [control panel](README.md) also supports contrast, input reporting, display details and USB webcam settings.
-
-## Native brightness experiment
-
-The goal is for Control Center and System Settings to share the monitor's physical brightness value. This Mac reports no native brightness control in the current SDR mode. The direct DDC test passed with unchanged 6K resolution, 60 Hz refresh, scaling, HDR state and ICC profile.
-
-The experimental bridge follows the general approach described by [Candela](https://livoni.software/candela/). A monitor-only virtual HID device exposes a brightness feature to macOS. A temporary EDID changes only the vendor, product and checksum to test matching through the legacy Thunderbolt Display driver. Pairing uses the original serial number. The bridge ignores startup writes, verifies the display mode and ICC profile, and arms writes only after macOS reports the correct initial level. A separate process handles cleanup.
-
-The native experiment and the standalone panel use the same logic to coalesce absolute levels in their separate sessions. The bridge also polls every two seconds to catch changes made on the monitor and returns those values as HID input reports. The standalone panel polls brightness while its menu is open and contrast while the picture submenu is open. The signed native path still needs an end-to-end test. Apple requires the HID Virtual Device entitlement, which was unavailable locally.
+[Glen](README.md) controls the U3224KB backlight and contrast over DDC/CI. The menu and the [native brightness slider experiment](Docs/NativeBrightness.md) share the logic for combining rapid brightness changes. Only the experiment changes how macOS identifies the display.
 
 ## Panel design
 
@@ -18,7 +10,7 @@ The menu bar uses a monochrome sunrise symbol. The menu itself opens with two li
 
 The 0.2 panel expanded in place. Collapsing a section could leave its top edge below the menu bar. The main menu now reserves a stable area for brightness and the active input even while the monitor is responding. Picture details and webcam controls have independent submenus. Only the webcam item changes height as manual controls and diagnostics appear. AppKit positions all three menus.
 
-Monitor polling follows the menu delegate’s open and close events. Closing the menu stops polling and allows a pending user edit to finish. An explicitly enabled USB watch belongs to the app and continues until disabled or the app quits. Starting a watch cancels the polling task and suppresses automatic display reads on subsequent menu opens. Explicit display refreshes and edits remain available.
+Glen checks brightness every two seconds while the main menu is open and contrast while the picture submenu is open. Closing the menu stops polling and allows a pending user edit to finish. An explicitly enabled [USB watch](Docs/WebcamTroubleshooting.md) belongs to the app and continues until disabled or the app quits. Starting a watch cancels the polling task and suppresses automatic display reads on subsequent menu opens. Explicit display refreshes and edits remain available.
 
 ### Screen Sharing and display sleep
 
@@ -48,7 +40,7 @@ The test machine was an Apple silicon Mac Studio running macOS 27.2.1. macOS ide
 
 | Feature | Evidence from this setup | Decision |
 | --- | --- | --- |
-| Brightness | VCP `0x10` reported 70/100. Verified a one-point change and restoration. | Enabled in the menu. |
+| Brightness | VCP `0x10` reported 70/100. | Enabled after a 70 → 69 → 70 test. Two reads confirmed restoration. |
 | Contrast | `0x12` read 100/100 repeatedly. | Enabled after a 100 → 99 → 100 test. Two reads confirmed restoration. |
 | Video input | `0x60` read `0x1919` on Thunderbolt. The monitor advertised `0x19`, `0x10`, and `0x11`. | Preserve both response bytes. Confirm Mini DisplayPort and HDMI labels with the monitor's joystick and a second source before offering switching. |
 | Vendor-specific codes | `0xE7` read `0x4000`, `0xE8` read `0x0011`, and `0xE9` read `0x0000`. The function of these codes is unverified. | Keep KVM control separate from video selection. Verify USB assignments and a physical way back before any change. A switch can disconnect storage, the keyboard, or the mouse. |
@@ -57,6 +49,33 @@ The test machine was an Apple silicon Mac Studio running macOS 27.2.1. macOS ide
 | Camera | macOS enumerated a UVC webcam with USB ID `413C:C03D`. | Read zoom 100–500, focus 1–1023, and white balance 2800–7500 K. Both automatic modes were on, anti-flicker was 60 Hz and the link was 5 Gb/s. Zoom was verified at 1.00× → 1.01× → 1.00×. Vendor-specific framing, field of view and HDR are deferred. |
 
 The [Dell guide](https://www.dell.com/support/kbdoc/en-us/000214637/dell-u3224kb-monitor-usage-and-troubleshooting-guide) lists the physical inputs. A capabilities entry alone [doesn't establish that a command works](https://www.ddcutil.com/command_capabilities/).
+
+The brightness and contrast tests left resolution, scaling, refresh rate, HDR state, and ICC profile unchanged. The brightness test restored the level directly over DDC/CI to exercise the same path as a joystick change. The webcam tests read all six settings but verified writes only for zoom. The diagnostics used recorded events without opening a video stream.
+
+## Hardware checks
+
+The [automated tests](README.md#build-and-test) run without a monitor. To check the packaged app, open each submenu, dismiss the menu with a submenu open, then reopen it. The main menu should stay under its icon as readings load and the webcam controls change height.
+
+Quit the menu bar app before running a command unless you’re using `--video-errors`. Display checks require the U3224KB to be the only online display. Webcam checks work independently.
+
+To inspect the display, run this command from the project folder.
+
+```sh
+Glen.app/Contents/MacOS/Glen --status
+```
+
+| Read-only option | What it checks |
+| --- | --- |
+| `--status` | Reports an inactive display without hardware queries. For an active display, reads brightness, contrast, input, firmware code, display mode, ICC fingerprint, and native brightness support. |
+| `--camera-status` | Reads webcam settings, allowed ranges, and USB link speed. |
+| `--video-errors` | Reads USB video error times and the last stream format from the past hour of local logs without contacting the camera. |
+
+**The following tests change hardware settings.** Use 6144 × 3456 at 60 Hz with HDR off. Start with the setting above zero and leave the controls alone until the test finishes.
+
+- `--test-ddc` lowers brightness by one point, restores it, and checks the return report without changing the display identity.
+- `--test-contrast` lowers contrast by one point, uses the rollback process to restore it, and verifies both contrast and brightness.
+
+The [native brightness slider experiment](Docs/NativeBrightness.md) has separate signing and recovery instructions for `--test-native` and `--bridge`.
 
 ## Keeping the controls responsive
 
