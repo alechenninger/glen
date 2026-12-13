@@ -1,0 +1,148 @@
+import AppKit
+import Combine
+import SwiftUI
+
+/// Direct hardware control for builds without the virtual HID capability.
+@MainActor
+enum MenuApp {
+    static func main() {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        let controller = StatusMenu()
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        item.button?.image = statusIcon
+        item.button?.toolTip = "Glen"
+        item.menu = controller.menu
+
+        // NSMenu's delegate and its action targets are weak.
+        withExtendedLifetime((controller, item)) { app.run() }
+    }
+}
+
+/// AppKit owns placement, keyboard navigation, highlighting and dismissal.
+/// Keep the root's geometry independent of both submenus and asynchronous reads.
+@MainActor
+final class StatusMenu: NSObject, NSMenuDelegate {
+    let menu = NSMenu(title: "Glen")
+    private let picture = NSMenu(title: "Picture & Display")
+    private let camera = NSMenu(title: "Webcam")
+    private let display = DisplayModel()
+    private let webcam = WebcamModel()
+    // An explicitly started USB watch can outlive the menu bar popover.
+    private let watch = USBWatch()
+    private var displayTask: Task<Void, Never>?
+    private var watchChanges: AnyCancellable?
+    private var showingPicture = false
+
+    override init() {
+        super.init()
+        for list in [menu, picture, camera] { list.autoenablesItems = false }
+        menu.delegate = self
+        picture.delegate = self
+        // Hovering over Webcam must never initiate a USB control transfer.
+        // Also stop the open menu's display reads when a watch begins.
+        watchChanges = watch.$started.sink { [weak self] start in
+            if start != nil { self?.displayTask?.cancel() }
+        }
+
+        menu.addItem(hosted("Glen", height: 52, content: DisplayHeader(display: display)))
+        menu.addItem(.separator())
+        menu.addItem(hosted("Brightness and input", height: 76, content: DisplayControls(display: display, watch: watch)))
+        menu.addItem(.separator())
+        addSubmenu(picture)
+        addSubmenu(camera)
+        menu.addItem(.separator())
+        command("Refresh Display", key: "r", action: #selector(refresh))
+        command("Displays Settings…", key: ",", action: #selector(openSettings))
+        menu.addItem(.separator())
+        command("Quit Glen", key: "q", action: #selector(quit))
+
+        picture.addItem(hosted("Contrast and display details", height: 175,
+                               content: PictureControls(display: display)))
+        camera.addItem(hosted("Webcam controls", content: WebcamSection(model: webcam, watch: watch)))
+    }
+
+    func menuWillOpen(_ menu: NSMenu) {
+        if menu === self.menu && watch.started == nil {
+            loadDisplay(poll: true)
+        } else if menu === picture {
+            showingPicture = true
+        }
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        if menu === self.menu {
+            displayTask?.cancel()
+            displayTask = nil
+        }
+        if menu === picture || menu === self.menu { showingPicture = false }
+    }
+
+    private func addSubmenu(_ child: NSMenu) {
+        let item = menu.addItem(withTitle: child.title, action: nil, keyEquivalent: "")
+        item.submenu = child
+    }
+
+    private func command(_ title: String, key: String, action: Selector) {
+        let item = menu.addItem(withTitle: title, action: action, keyEquivalent: key)
+        item.target = self
+        #if compiler(>=6.4)
+        if #available(macOS 27, *) {
+            // Keep the system-supplied Settings glyph from indenting just one row.
+            item.preferredImageVisibility = .hidden
+        }
+        #endif
+    }
+
+    /// Only the webcam's manual controls and diagnostics can change height.
+    /// Size their menu item to its content, never the window hosting it.
+    private func hosted<Content: View>(_ title: String, height: CGFloat? = nil,
+                                       content: Content) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        let width: CGFloat = 274
+        let view = NSHostingView(rootView: content
+            .padding(.horizontal, 15)
+            .frame(width: width, height: height)
+            .fixedSize(horizontal: false, vertical: true)
+            .environment(\.controlActiveState, .key)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { [weak item] measured in
+                guard height == nil, let view = item?.view, measured > 0 else { return }
+                let size = NSSize(width: view.frame.width, height: ceil(measured))
+                if view.frame.size != size { view.setFrameSize(size) }
+            })
+        view.sizingOptions = []
+        view.frame = NSRect(x: 0, y: 0, width: width, height: height ?? view.fittingSize.height)
+        view.autoresizingMask = [.width]
+        item.view = view
+        return item
+    }
+
+    private func loadDisplay(poll: Bool) {
+        displayTask?.cancel()
+        displayTask = Task { [weak self, display] in
+            guard !Task.isCancelled else { return }
+            await display.connect()
+            // A separately submitted write finishes even if the user clicks away
+            // immediately. Only the read loop belongs to this menu session.
+            while poll && !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                try? await display.brightness?.refresh()
+                if !Task.isCancelled, self?.showingPicture == true {
+                    try? await display.contrast?.refresh()
+                }
+            }
+        }
+    }
+
+    @objc private func refresh() {
+        loadDisplay(poll: false)
+    }
+
+    @objc private func openSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.Displays-Settings.extension") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    @objc private func quit() { NSApp.terminate(nil) }
+}

@@ -1,0 +1,8 @@
+.build/
+.swiftpm/
+*.zip
+.DS_Store
+*.app/
+*.pkg
+*.provisionprofile
+/.vscode/launch.json

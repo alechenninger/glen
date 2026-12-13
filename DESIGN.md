@@ -1,0 +1,73 @@
+# Glen design notes
+
+**Glen controls the U3224KB backlight over DDC/CI.** On December 12, 2026, the connected monitor reported 70%, accepted a change to 69%, and returned to 70%. Two independent reads confirmed the restoration. The [control panel](README.md) also supports contrast, input reporting, display details and USB webcam settings.
+
+## Native brightness experiment
+
+The goal is for Control Center and System Settings to share the monitor's physical brightness value. This Mac reports no native brightness control in the current SDR mode. The direct DDC test passed with unchanged 6K resolution, 60 Hz refresh, scaling, HDR state and ICC profile.
+
+The experimental bridge follows the general approach described by [Candela](https://livoni.software/candela/). A monitor-only virtual HID device exposes a brightness feature to macOS. A temporary EDID changes only the vendor, product and checksum to test matching through the legacy Thunderbolt Display driver. Pairing uses the original serial number. The bridge ignores startup writes, verifies the display mode and ICC profile, and arms writes only after macOS reports the correct initial level. A separate process handles cleanup.
+
+The native experiment and the standalone panel use the same logic to coalesce absolute levels in their separate sessions. The bridge also polls every two seconds to catch changes made on the monitor and returns those values as HID input reports. The standalone panel polls brightness while its menu is open and contrast while the picture submenu is open. The signed native path still needs an end-to-end test. Apple requires the HID Virtual Device entitlement, which was unavailable locally.
+
+## Panel design
+
+AppKit attaches an [NSMenu](https://developer.apple.com/documentation/appkit/nsstatusitem/menu) to the display status item. System menu rows provide highlighting, keyboard navigation and side menus. SwiftUI supplies the monitor header, sliders, readouts and webcam controls through [custom menu item views](https://developer.apple.com/documentation/appkit/nsmenuitem/view). The menu bar app has no Dock icon.
+
+The 0.2 panel expanded in place. Collapsing a section could leave its top edge below the menu bar. The main menu now reserves a stable area for brightness and the active input even while the monitor is responding. Picture details and webcam controls have independent submenus. Only the webcam item changes height as manual controls and diagnostics appear. AppKit positions all three menus.
+
+Monitor polling follows the menu delegate’s open and close events. Closing the menu stops polling and allows a pending user edit to finish. An explicitly enabled USB watch belongs to the app and continues until disabled or the app quits. Starting a watch cancels the polling task and suppresses automatic display reads on subsequent menu opens. Explicit display refreshes and edits remain available.
+
+An earlier design study included presets, which are out of scope. Input switching needs a verified second source and a way back to the Mac.
+
+Leave audio to macOS. The selected USB audio device already exposes volume and mute for both output and input. Keyboard shortcuts or [App Intents](https://developer.apple.com/videos/play/wwdc2025/260/) could be added independently of the native brightness experiment.
+
+### Webcam and USB diagnostics
+
+The webcam panel queries USB independently of the Mac’s video connection to the monitor. The USB adapter finds exactly one device with vendor `413C` and product `C03D`. It sends non-exclusive [USB Video Class](https://www.usb.org/document-library/video-class-v15-document-set) control transfers on interface 0. The camera terminal is entity 1 and the processing unit is entity 3 on this device. The adapter never claims the video interfaces. [UVC selector definitions](https://github.com/torvalds/linux/blob/master/include/uapi/linux/usb/video.h) and the camera’s own USB descriptors identify the standard controls.
+
+Read camera settings only on explicit load, webcam refresh or a user edit. The webcam submenu has no opening delegate. This isolates diagnostics from USB control requests even when the user previously loaded settings. The camera reports its own range, step size and automatic-mode locks. A write checks the registry identity and control availability again, then reads back the result and dependent controls. Dragging zoom or focus commits on release. The panel never restores stale settings automatically after a reconnect.
+
+The optional USB watch runs separately from the settings requests. It checks whether the same registry entry is still present. A changed ID counts as a reconnect even if a brief absence fell between samples. The last observed reconnect time is approximate. This can help correlate a call interruption with USB re-enumeration. No video frames, microphone samples, or call metadata are collected.
+
+Short video interruptions can leave the registry ID unchanged. An explicit check queries the last hour of local macOS logs for UVCAssistant stream starts and UVCFamily error `0xe00002ed`. These messages are at info level on the tested Mac. The display shows a snapshot limited to the current watch or the last ten minutes when no watch is active. The most recent start time and dimensions can precede the watch. Error messages have no reliable device ID, so the report covers all USB cameras. It retains no raw logs. The log format and availability can vary by macOS release.
+
+## What the hardware confirmed
+
+The test machine was an Apple silicon Mac Studio running macOS 27.2.1. macOS identified the display as DELL U3224KB over Thunderbolt, running at 6144 × 3456 at 60 Hz. VCP `0xC9` reported the raw firmware code `0x4107`. The monitor reported MCCS 2.1 and returned a 408-byte DDC/CI capabilities string twice. Treat these results as specific to this connection.
+
+| Feature | Evidence from this setup | Decision |
+| --- | --- | --- |
+| Brightness | VCP `0x10` reported 70/100. Verified a one-point change and restoration. | Enabled in the menu. |
+| Contrast | `0x12` read 100/100 repeatedly. | Enabled after a 100 → 99 → 100 test. Two reads confirmed restoration. |
+| Video input | `0x60` read `0x1919` on Thunderbolt. The monitor advertised `0x19`, `0x10`, and `0x11`. | Preserve both response bytes. Confirm Mini DisplayPort and HDMI labels with the monitor's joystick and a second source before offering switching. |
+| Vendor-specific codes | `0xE7` read `0x4000`, `0xE8` read `0x0011`, and `0xE9` read `0x0000`. The function of these codes is unverified. | Keep KVM control separate from video selection. Verify USB assignments and a physical way back before any change. A switch can disconnect storage, the keyboard, or the mouse. |
+| Color | `0x14` read `0x05` and `0xE2` read `0x00`. | Map codes to on-screen preset names before exposing them. |
+| Audio | Monitor volume `0x62` read 19/100. Core Audio reports settable channel volumes and master mute on both USB endpoints named U3224KB/A. The DisplayPort output lacked those properties. | Prefer the active USB path. No audio changes were made. |
+| Camera | macOS enumerated a UVC webcam with USB ID `413C:C03D`. | Read zoom 100–500, focus 1–1023, and white balance 2800–7500 K. Both automatic modes were on, anti-flicker was 60 Hz and the link was 5 Gb/s. Zoom was verified at 1.00× → 1.01× → 1.00×. Vendor-specific framing, field of view and HDR are deferred. |
+
+The [Dell guide](https://www.dell.com/support/kbdoc/en-us/000214637/dell-u3224kb-monitor-usage-and-troubleshooting-guide) lists the physical inputs. A capabilities entry alone [doesn't establish that a command works](https://www.ddcutil.com/command_capabilities/).
+
+## Keeping the controls responsive
+
+Use one serial queue per display, off the main thread. Read brightness first when the panel opens. Show the last confirmed value immediately while refreshing it. During a drag, move the thumb locally and keep only the latest pending level. Read back the final value after release. If it differs, show the hardware value and offer a retry. Never interpret an empty reply as zero.
+
+Invalidate the display connection on sleep or disconnection. Recheck the display identity on wake and reconnect before sending any commands. Stop polling when there is no active client. A monitor disappearing after an input switch is a reason to stop sending commands.
+
+### Transport observations
+
+The temporary native probe matched the external `DCPAVServiceProxy` by EDID vendor and model, using `IOAVServiceCreateWithService` and `IOAVServiceCopyEDID`. The tested display had vendor `0x10AC`, product `0x42B0`, and name `DELL U3224KB`. Glen uses only system frameworks for these operations.
+
+| Operation | Sequence that worked here |
+| --- | --- |
+| Get VCP | Wait 60 ms, send the same Get request twice 60 ms apart, then wait 60 ms and read 12 bytes. Use I²C chip address `0x37` and data address `0x51`. Validate the declared frame length, checksum, reply opcode, result, and echoed feature. |
+| Set brightness or contrast | Send the same absolute level twice 60 ms apart. Wait 210 ms after the second request, then use the paired Get sequence to verify. This timing worked, but the minimum delay is unknown. |
+| Capabilities | Use paired requests with an advancing offset. Validate the echoed offset and checksum, and collect up to 32 payload bytes per reply. |
+
+In a controlled comparison across brightness, contrast, input, and volume, paired Get requests returned **12 valid replies out of 12**. Single requests returned **12 empty replies out of 12**. For brightness, single writes reported transport success twice while readback stayed at 70. Paired writes with a longer wait produced the verified 70 → 69 → 70 result. Never automatically repeat a toggle or a switch.
+
+[BrightnessBar](https://github.com/Webdrian/BrightnessBar#technical-notes) also reports that sending a read request twice improved reliability on Apple silicon. The delays in the table worked on this U3224KB and may vary with the display and connection.
+
+Useful [DDC/CI](https://glenwing.github.io/docs/VESA-DDCCI-1.1.pdf#page=19) test cases include the brightness Get payload `82 01 10 AC`, the 70/100 reply `6E 88 02 00 10 00 00 64 00 46 86`, and the empty response `6E 80 BE`. Exercise the real encoder and decoder with these bytes, corrupted checksums, and mismatched feature codes. Test coalescing and disconnects with a deterministic clock before hardware testing.
+
+The main maintenance risk is the [undocumented IOKit interface](https://github.com/hiteshsuthar1410/MacOS-External-Display-Brightness-Controller/blob/main/Sources/DDCKit/IOAVService.swift). Isolate it behind a small adapter and fail gracefully if macOS changes it. Plan for local use or direct distribution given [Apple's public API requirement](https://developer.apple.com/app-store/review/guidelines/#software-requirements) for the Mac App Store.
