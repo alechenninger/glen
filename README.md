@@ -8,7 +8,11 @@ Glen is an independent project unaffiliated with Dell Inc. Dell does not sponsor
 
 ## Using the panel
 
-Open `Glen.app` and click the sunrise display icon in the menu bar. Move the pointer over **Picture & Display** or **Webcam** to open a side menu. Move back into the main menu to switch controls. The arrow keys also navigate the menus, and Escape dismisses them. Keep DDC/CI enabled in the monitor’s **Others** menu. This build targets one U3224KB over Thunderbolt.
+Open `Glen.app` and click the sunrise display icon in the menu bar.
+
+<img src="Docs/Menu.png" width="290" alt="Glen’s dropdown with brightness at 84%, Thunderbolt selected, and submenus for display and webcam settings.">
+
+Move the pointer over **Picture & Display** or **Webcam** to open a side menu. Move back into the main menu to switch controls. The arrow keys also navigate the menus, and Escape dismisses them. Keep DDC/CI enabled in the monitor’s **Others** menu. This build targets one U3224KB over Thunderbolt.
 
 - **Brightness** adjusts the backlight. **Picture & Display** includes hardware contrast, resolution, scaling, refresh rate, HDR status and the raw firmware code. Each visible display slider checks its hardware level every two seconds. Changes are read back after writing.
 - **Input Source** shows the active video input. Thunderbolt has been identified on this setup. Unverified inputs show **Unknown** with the full code in the tooltip. Video switching and USB KVM switching are deferred.
