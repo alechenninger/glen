@@ -27,24 +27,33 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private let picture = NSMenu(title: "Picture & Display")
     private let camera = NSMenu(title: "Webcam")
     private let display: DisplayModel
-    private let webcam = WebcamModel()
+    private let webcam: WebcamModel
     // An explicitly started USB watch can outlive the menu bar popover.
-    private let watch = USBWatch()
+    private let watch: USBWatch
     private var displayTask: Task<Void, Never>?
     private var subscriptions = Set<AnyCancellable>()
     private var showingMenu = false
     private var showingPicture = false
+    private var showingCamera = false
 
-    init(display: DisplayModel = DisplayModel()) {
+    init(display: DisplayModel = DisplayModel(), webcam: WebcamModel = WebcamModel(), watch: USBWatch = USBWatch()) {
         self.display = display
+        self.webcam = webcam
+        self.watch = watch
         super.init()
-        for list in [menu, picture, camera] { list.autoenablesItems = false }
-        menu.delegate = self
-        picture.delegate = self
-        // Hovering over Webcam must never initiate a USB control transfer.
-        // Also stop the open menu's display reads when a watch begins.
+        for list in [menu, picture, camera] {
+            list.autoenablesItems = false
+            list.delegate = self
+        }
+        // Pause automatic hardware reads even if the watch starts mid-read.
         watch.$started.sink { [weak self] start in
-            if start != nil { self?.displayTask?.cancel() }
+            guard let self else { return }
+            if start != nil {
+                displayTask?.cancel()
+                webcam.cancelRead()
+            } else if showingCamera && webcam.settings == nil {
+                webcam.refresh()
+            }
         }.store(in: &subscriptions)
 
         menu.addItem(hosted("Glen", height: 52, content: DisplayHeader(display: display)))
@@ -82,6 +91,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             if watch.started == nil { loadDisplay(poll: true) }
         } else if menu === picture {
             showingPicture = true
+        } else if menu === camera && !showingCamera {
+            showingCamera = true
+            if watch.started == nil { webcam.refresh() }
         }
     }
 
@@ -92,6 +104,10 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             displayTask = nil
         }
         if menu === picture || menu === self.menu { showingPicture = false }
+        if menu === camera || menu === self.menu {
+            showingCamera = false
+            webcam.cancelRead()
+        }
     }
 
     private func addSubmenu(_ child: NSMenu) {

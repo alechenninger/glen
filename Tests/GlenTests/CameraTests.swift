@@ -84,6 +84,44 @@ import Testing
     #expect(watch.reconnects == 2)
 }
 
+@MainActor @Test func failedAutomaticReadCanBeRetried() async {
+    let camera = MemoryWebcam()
+    let model = WebcamModel(webcam: camera)
+    await camera.setConnected(false)
+    model.refresh()
+    await model.readTask?.value
+    #expect(model.issue != nil)
+    #expect(model.settings == nil)
+    #expect(!model.busy)
+    await camera.setConnected(true)
+    model.refresh()
+    await model.readTask?.value
+    #expect(model.issue == nil)
+    #expect(model.settings != nil)
+    #expect(await camera.reads == 2)
+}
+
+actor MemoryWebcam: WebcamControls {
+    private(set) var reads = 0
+    private let camera = MemoryCamera()
+    private var connected = true
+
+    var writes: Int { camera.writes.count }
+
+    func read() throws -> CameraSettings {
+        reads += 1
+        guard connected else { throw BridgeError("Disconnected") }
+        return try CameraSettings.read(camera)
+    }
+
+    func change(_ control: CameraControl, value: Int, from settings: CameraSettings) throws -> CameraSettings {
+        try settings.apply(control, value: value, to: camera)
+    }
+
+    func setZoom(_ zoom: Int) { camera.values[.zoom] = zoom }
+    func setConnected(_ connected: Bool) { self.connected = connected }
+}
+
 private final class MemoryCamera: CameraConnection {
     var session: UInt64 = 1
     let linkSpeed: UInt64 = 5_000_000_000

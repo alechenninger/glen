@@ -1,11 +1,17 @@
 import DellUSB
 import Foundation
 
-/// Open the control endpoint only for the duration of an explicit read or edit.
+protocol WebcamControls: Actor {
+    func read() throws -> CameraSettings
+    func change(_ control: CameraControl, value: Int, from settings: CameraSettings) throws -> CameraSettings
+}
+
+/// Open the control endpoint only for the duration of a settings read or edit.
 /// Returned snapshots are tied to one enumeration of the camera on the USB bus.
-actor Webcam {
+actor Webcam: WebcamControls {
     func read() throws -> CameraSettings {
-        try CameraSettings.read(USBConnection())
+        try Task.checkCancellation()
+        return try CameraSettings.read(USBConnection())
     }
 
     func change(_ control: CameraControl, value: Int, from settings: CameraSettings) throws -> CameraSettings {
@@ -30,10 +36,12 @@ struct CameraSettings {
     static func read(_ camera: any CameraConnection) throws -> Self {
         var settings = [CameraControl: Setting]()
         for control in CameraControl.allCases {
+            try Task.checkCancellation()
             // A camera in automatic mode can stop answering manual-control requests.
             // Keep the other settings available when an individual read fails.
             settings[control] = try? setting(control, on: camera)
         }
+        try Task.checkCancellation()
         guard !settings.isEmpty else { throw BridgeError("The webcam did not return any settings.") }
         return Self(session: camera.session, linkSpeed: camera.linkSpeed, settings: settings)
     }
@@ -131,6 +139,9 @@ private final class USBConnection: CameraConnection {
     deinit { DellCameraRelease(handle) }
 
     func read(_ control: CameraControl, _ request: CameraQuery) throws -> Int {
+        // A synchronous transfer can finish after the submenu closes. Stop
+        // before issuing the next query for this control's range or value.
+        try Task.checkCancellation()
         var data: UInt16 = 0
         let width = request == .info ? 1 : control.width
         try check(DellCameraRequest(handle, control.address, request.rawValue, width, &data))

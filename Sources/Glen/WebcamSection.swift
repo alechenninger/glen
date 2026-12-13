@@ -44,17 +44,31 @@ struct WebcamSection: View {
                 Text(issue).font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Button {
-                Task { await model.refresh() }
-            } label: {
+            readStatus
+            Divider()
+            diagnostics
+        }
+        .padding(.vertical, 10)
+        .toggleStyle(.switch)
+        .controlSize(.small)
+        .font(.body)
+    }
+
+    @ViewBuilder private var readStatus: some View {
+        if model.issue != nil || watch.started != nil {
+            Button(action: model.refresh) {
                 HStack {
-                    if model.busy || model.settings == nil {
-                        Label(model.busy ? "Reading webcam…" : "Load Webcam Controls", systemImage: "arrow.clockwise")
+                    if model.busy {
+                        Text("Reading webcam…")
+                        Spacer()
+                    } else if model.issue != nil {
+                        Label("Try Again", systemImage: "arrow.clockwise")
+                        Spacer()
+                    } else if model.settings == nil {
+                        Label("Load Webcam Controls", systemImage: "arrow.clockwise")
                         Spacer()
                     } else {
-                        if let speed = model.settings?.linkSpeed, speed > 0 {
-                            Text("USB · \(Double(speed) / 1e9, format: .number.precision(.fractionLength(0...3))) Gb/s")
-                        }
+                        linkSpeed
                         Spacer()
                         Label("Refresh", systemImage: "arrow.clockwise")
                     }
@@ -63,13 +77,21 @@ struct WebcamSection: View {
             }
             .buttonStyle(MenuRowStyle())
             .disabled(model.busy)
-            Divider()
-            diagnostics
+        } else if model.settings == nil {
+            HStack {
+                ProgressView().controlSize(.small)
+                Text("Reading webcam…")
+            }
+            .foregroundStyle(.secondary)
+        } else {
+            linkSpeed.font(.callout).foregroundStyle(.secondary)
         }
-        .padding(.vertical, 10)
-        .toggleStyle(.switch)
-        .controlSize(.small)
-        .font(.body)
+    }
+
+    @ViewBuilder private var linkSpeed: some View {
+        if let speed = model.settings?.linkSpeed, speed > 0 {
+            Text("USB · \(Double(speed) / 1e9, format: .number.precision(.fractionLength(0...3))) Gb/s")
+        }
     }
 
     @ViewBuilder private var diagnostics: some View {
@@ -86,7 +108,7 @@ struct WebcamSection: View {
                     Text("Last reconnect · \(time.formatted(date: .omitted, time: .standard))")
                 }
             } else {
-                Text("Watch for reconnects and pause automatic display reads during a call.")
+                Text("Watch for reconnects and pause automatic display and webcam reads.")
             }
         }
         .font(.callout)
@@ -190,29 +212,48 @@ private struct MenuRowStyle: ButtonStyle {
 
 @MainActor
 final class WebcamModel: ObservableObject {
-    @Published var settings: CameraSettings?
+    @Published private(set) var settings: CameraSettings?
     @Published private(set) var issue: String?
-    @Published private(set) var busy = false
-    private let webcam = Webcam()
+    @Published private(set) var readTask: Task<Void, Never>?
+    @Published private var editing = false
+    private let webcam: any WebcamControls
 
-    func refresh() async {
+    init(webcam: any WebcamControls = Webcam()) {
+        self.webcam = webcam
+    }
+
+    var busy: Bool { editing || readTask != nil }
+
+    func refresh() {
         guard !busy else { return }
-        busy = true
-        defer { busy = false }
-        do {
-            settings = try await webcam.read()
-            issue = nil
-        } catch {
-            settings = nil
-            issue = error.localizedDescription
+        readTask = Task {
+            do {
+                try Task.checkCancellation()
+                let latest = try await webcam.read()
+                guard !Task.isCancelled else { return }
+                settings = latest
+                issue = nil
+            } catch {
+                guard !Task.isCancelled else { return }
+                settings = nil
+                issue = error.localizedDescription
+            }
+            readTask = nil
         }
+    }
+
+    /// Cancel only the snapshot. An edit and its confirmation must finish even
+    /// if the user leaves the submenu while the camera is responding.
+    func cancelRead() {
+        readTask?.cancel()
+        readTask = nil
     }
 
     func change(_ control: CameraControl, value: Int) {
         guard !busy, let previous = settings, previous[control]?.current != value else { return }
-        busy = true
+        editing = true
         Task {
-            defer { busy = false }
+            defer { editing = false }
             do {
                 settings = try await webcam.change(control, value: value, from: previous)
                 issue = nil
