@@ -22,6 +22,16 @@ An earlier design study included presets, which are out of scope. Input switchin
 
 Leave audio to macOS. The selected USB audio device already exposes volume and mute for both output and input. Keyboard shortcuts or [App Intents](https://developer.apple.com/videos/play/wwdc2025/260/) could be added independently of the native brightness experiment.
 
+### Wake on approach
+
+The U3224KB exposes the presence sensor and webcam as separate USB devices. With the Mac awake and the display asleep, macOS logged user activity from the presence sensor just before the display lit up. The [Disable Wake on Approach switch](README.md#disable-wake-on-approach) takes [exclusive HID access](https://developer.apple.com/documentation/iokit/1556660-anonymous/kiohidoptionstypeseizedevice) to that sensor. This prevents macOS and other apps from receiving all its events, including departures. Glen never reads those events or sends sensor commands.
+
+Only the menu bar app restores this preference. Its HID manager watches for USB attachment and removal. Glen opens the sensor only if exactly one Dell `413C:D004` matches the observed primary usage `FF83:0080` and human presence collection `0020:0011`. macOS calls it “Dell Presence Sensor U3224KZ”. Each connection has its own registry ID. A KVM handoff releases the previous connection and a single new match resumes blocking. If the sensor is missing, ambiguous or inaccessible, the preference stays on and the submenu explains why blocking is inactive.
+
+Turning off the switch or quitting closes the connection. Menu dismissal, display sleep, and the webcam USB watch leave it alone. Display sleep is the case tested here. USB wake from full system sleep may happen before macOS processes input.
+
+Test the packaged app launched from Finder. The sensor advertises a mouse collection as well as human presence. On the test Mac, opening it triggered an Input Monitoring check. macOS attributed the command-line test to its terminal host and evaluated the app separately. A successful command-line test alone cannot confirm that Glen has permission.
+
 ### Webcam and USB diagnostics
 
 The webcam panel queries USB independently of the Mac’s video connection to the monitor. The USB adapter finds exactly one device with vendor `413C` and product `C03D`. It sends non-exclusive [USB Video Class](https://www.usb.org/document-library/video-class-v15-document-set) control transfers on interface 0. The camera terminal is entity 1 and the processing unit is entity 3 on this device. The adapter never claims the video interfaces. [UVC selector definitions](https://github.com/torvalds/linux/blob/master/include/uapi/linux/usb/video.h) and the camera’s own USB descriptors identify the standard controls.
@@ -47,6 +57,7 @@ The test machine was an Apple silicon Mac Studio running macOS 27.2.1. macOS ide
 | Color | `0x14` read `0x05` and `0xE2` read `0x00`. | Map codes to on-screen preset names before exposing them. |
 | Audio | Monitor volume `0x62` read 19/100. Core Audio reports settable channel volumes and master mute on both USB endpoints named U3224KB/A. The DisplayPort output lacked those properties. | Prefer the active USB path. No audio changes were made. |
 | Camera | macOS enumerated a UVC webcam with USB ID `413C:C03D`. | Read zoom 100–500, focus 1–1023, and white balance 2800–7500 K. Both automatic modes were on, anti-flicker was 60 Hz and the link was 5 Gb/s. Zoom was verified at 1.00× → 1.01× → 1.00×. Vendor-specific framing, field of view and HDR are deferred. |
+| Presence sensor | With the packaged app blocking the sensor and Dell’s firmware wake setting enabled, the display stayed dark on approach. The power log identified the shared keyboard at display wake. All six webcam controls remained readable. | Offer a per-Mac switch, off by default. |
 
 The [Dell guide](https://www.dell.com/support/kbdoc/en-us/000214637/dell-u3224kb-monitor-usage-and-troubleshooting-guide) lists the physical inputs. A capabilities entry alone [doesn't establish that a command works](https://www.ddcutil.com/command_capabilities/).
 
@@ -55,6 +66,8 @@ The brightness and contrast tests left resolution, scaling, refresh rate, HDR st
 ## Hardware checks
 
 The [automated tests](README.md#build-and-test) run without a monitor. To check the packaged app, open each submenu, dismiss the menu with a submenu open, then reopen it. The main menu should stay under its icon as readings load and the webcam controls change height.
+
+**To test wake on approach**, put the display to sleep with the Mac awake. Step away for 20–30 seconds and return without touching the keyboard or mouse. Compare the switch off and on. When the submenu reports that Glen is blocking events, the display should stay dark until you press a key. Check that the webcam is still available. Quit and reopen Glen to check the saved preference. After a KVM round trip, check that the switch returns to blocking when the Dell’s USB devices come back.
 
 Quit the menu bar app before running a command unless you’re using `--video-errors`. Display checks require the U3224KB to be the only online display. Webcam checks work independently.
 

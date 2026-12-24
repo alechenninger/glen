@@ -33,8 +33,17 @@ Connect one U3224KB over Thunderbolt and enable **Others → DDC/CI** in the mon
 - Drag **Brightness** to adjust the backlight. **Input Source** shows the active connection.
 - Open **Picture & Display** to change contrast or check resolution, refresh rate, and HDR status.
 - Open **Webcam** to adjust zoom, focus, white balance, and anti-flicker. Turn off autofocus or automatic white balance to reveal the manual controls. Changes apply across apps. Reopen the submenu to see changes made in other apps.
+- Turn on **Webcam → Disable Wake on Approach** to keep the display dark when you walk back into the room. You can still use the webcam and wake the display with the keyboard or mouse.
 
 If you see **Display inactive**, check that the monitor is awake and part of your Mac’s desktop. The webcam works independently.
+
+### Disable Wake on Approach
+
+Leave **Webcam & Presence Sensor** enabled in the Dell’s menu. While Glen runs, it can block all events from the presence sensor, including any that other apps use to lock the Mac when you leave. It doesn’t change the monitor’s firmware settings.
+
+macOS may ask for [Input Monitoring](https://support.apple.com/guide/mac-help/mchl4cedafb6/mac) because the sensor also identifies itself as a mouse. This permission is broad. Glen uses it to open just the Dell presence sensor exclusively, without reading input events. If you choose to allow it, enable **Glen** under **System Settings → Privacy & Security → Input Monitoring**. Reopen Glen if prompted, or choose **Webcam → Retry Sensor**. The submenu shows when blocking is active. You can use the other controls without this permission.
+
+The switch starts off. Glen remembers your choice on each Mac and resumes blocking when the sensor reconnects over USB. Turn the switch off or quit Glen to release the sensor. This was tested with the display asleep and the Mac awake. Full system sleep may behave differently.
 
 ## More information
 

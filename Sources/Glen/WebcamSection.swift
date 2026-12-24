@@ -3,6 +3,7 @@ import SwiftUI
 struct WebcamSection: View {
     @ObservedObject var model: WebcamModel
     @ObservedObject var watch: USBWatch
+    @ObservedObject var presence: PresenceControl
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -45,6 +46,8 @@ struct WebcamSection: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             readStatus
+            Divider()
+            wakeOnApproach
             Divider()
             diagnostics
         }
@@ -92,6 +95,33 @@ struct WebcamSection: View {
         if let speed = model.settings?.linkSpeed, speed > 0 {
             Text("USB · \(Double(speed) / 1e9, format: .number.precision(.fractionLength(0...3))) Gb/s")
         }
+    }
+
+    @ViewBuilder private var wakeOnApproach: some View {
+        switchRow("Disable Wake on Approach", isOn: Binding(
+            get: { presence.enabled }, set: presence.setEnabled
+        ))
+        VStack(alignment: .leading, spacing: 6) {
+            switch presence.state {
+            case .off:
+                Text("Block Dell presence events while Glen runs. The webcam stays available.")
+            case .active:
+                Text("Blocking Dell presence events. Use the keyboard or mouse to wake the display.")
+            case .waiting:
+                Text("Waiting for the Dell presence sensor to connect over USB.")
+            case .multiple:
+                Text("Blocking paused. Connect just one Dell presence sensor.")
+            case .failed(let message):
+                Text(message)
+                Button(action: presence.retry) {
+                    Label("Retry Sensor", systemImage: "arrow.clockwise")
+                }
+                .buttonStyle(MenuRowStyle())
+            }
+        }
+        .font(.callout)
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder private var diagnostics: some View {

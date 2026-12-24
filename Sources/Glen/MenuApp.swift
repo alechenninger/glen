@@ -9,6 +9,7 @@ enum MenuApp {
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
         let controller = StatusMenu()
+        controller.presence.restore()
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.button?.image = statusIcon
         item.button?.toolTip = "Glen"
@@ -24,6 +25,7 @@ enum MenuApp {
 @MainActor
 final class StatusMenu: NSObject, NSMenuDelegate {
     let menu = NSMenu(title: "Glen")
+    let presence: PresenceControl
     private let picture = NSMenu(title: "Picture & Display")
     private let camera = NSMenu(title: "Webcam")
     private let display: DisplayModel
@@ -36,10 +38,12 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private var showingPicture = false
     private var showingCamera = false
 
-    init(display: DisplayModel = DisplayModel(), webcam: WebcamModel = WebcamModel(), watch: USBWatch = USBWatch()) {
+    init(display: DisplayModel = DisplayModel(), webcam: WebcamModel = WebcamModel(),
+         watch: USBWatch = USBWatch(), presence: PresenceControl = PresenceControl()) {
         self.display = display
         self.webcam = webcam
         self.watch = watch
+        self.presence = presence
         super.init()
         for list in [menu, picture, camera] {
             list.autoenablesItems = false
@@ -70,7 +74,12 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
         picture.addItem(hosted("Contrast and display details", height: 175,
                                content: PictureControls(display: display)))
-        camera.addItem(hosted("Webcam controls", content: WebcamSection(model: webcam, watch: watch)))
+        camera.addItem(hosted("Webcam controls", content: WebcamSection(model: webcam, watch: watch,
+                                                                       presence: presence)))
+
+        NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)
+            .sink { [weak presence] _ in presence?.stop() }
+            .store(in: &subscriptions)
 
         display.$inactive.sink { [weak self] inactive in
             guard let self else { return }
@@ -142,8 +151,10 @@ final class StatusMenu: NSObject, NSMenuDelegate {
                 let size = NSSize(width: view.frame.width, height: ceil(measured))
                 if view.frame.size != size { view.setFrameSize(size) }
             })
+        // Disabling automatic sizing also clears the hosting view’s fitting size.
+        let initialHeight = height ?? ceil(view.fittingSize.height)
         view.sizingOptions = []
-        view.frame = NSRect(x: 0, y: 0, width: width, height: height ?? view.fittingSize.height)
+        view.frame = NSRect(x: 0, y: 0, width: width, height: initialHeight)
         view.autoresizingMask = [.width]
         item.view = view
         return item
