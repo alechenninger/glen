@@ -8,7 +8,7 @@
 
 **Expect a brief black screen and possible window movement.** The experiment temporarily changes how macOS identifies the display. macOS can select a different display mode or color profile. Glen checks both before attempting a brightness change. It never writes firmware to the monitor.
 
-- Quit the menu bar app. Use the U3224KB as the only online display, awake at 6144 × 3456, 60 Hz, with HDR off. Set brightness above zero.
+- Quit the menu bar app. Connect the U3224KB over Thunderbolt and use it as the only online display, awake at 6144 × 3456, 60 Hz, with HDR off. Set brightness above zero.
 - Enable [HID Virtual Device](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.hid.virtual.device) on an explicit macOS App ID. Check [Capability Requests](https://developer.apple.com/help/account/reference/provisioning-with-managed-capabilities/) in the Apple Developer portal. Accessibility permission alone is insufficient.
 - Use a matching signing identity and provisioning profile with the `com.apple.developer.hid.virtual.device` entitlement.
 

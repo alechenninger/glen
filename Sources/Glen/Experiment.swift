@@ -11,24 +11,31 @@ struct Experiment {
     let physical: Monitor
     let baseline: DisplaySnapshot
     let start: Int
+    private let desktop: DesktopDisplay?
 
-    init() async throws {
-        identity = try Monitor.discover()
-        let id = try Native.display(identity)
+    init(desktop: DesktopDisplay? = nil) async throws {
+        self.desktop = desktop
+        if let desktop {
+            physical = try await Monitor.forDesktop(desktop)
+            identity = physical.identity
+        } else {
+            identity = try Monitor.discover()
+            physical = Monitor(identity: identity)
+        }
+        let id = try desktop?.id ?? Native.display(identity)
         baseline = try DisplaySnapshot.capture(id)
-        physical = Monitor(identity: identity)
         start = try await physical.read()
     }
 
     func status() async throws {
-        let id = try Native.display(identity)
+        let id = try desktop?.id ?? Native.display(identity)
         print("Dell U3224KB · \(baseline)")
         print("Hardware brightness \(start)% · EDID \(identity.original.count) bytes")
         if let contrast = try? await physical.read(.contrast) {
             print("Hardware contrast \(contrast)%")
         }
         if let code = try? await physical.read(.input) {
-            print("Video input \(VideoInput(code).name)")
+            print(InputCommand.Result.current(VideoInput(code)))
         }
         if let firmware = try? await physical.read(.firmware) {
             print(String(format: "Firmware code 0x%04X", firmware))
@@ -116,6 +123,9 @@ struct Experiment {
     }
 
     private func makeDevice() throws -> HIDVirtualDevice {
+        guard identity.connection == .thunderbolt else {
+            throw BridgeError("The native brightness experiment requires Thunderbolt.")
+        }
         guard Self.entitled else {
             throw BridgeError("Native slider requires a build signed with Apple's HID Virtual Device capability. No override applied.")
         }

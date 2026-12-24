@@ -1,7 +1,7 @@
 import Foundation
 
 /// Features verified on the U3224KB. Input codes are not percentages and
-/// must never follow the paired absolute-write path used for backlight levels.
+/// must never be treated as backlight levels.
 enum DDC: UInt8, Codable {
     case brightness = 0x10
     case contrast = 0x12
@@ -15,6 +15,11 @@ enum DDC: UInt8, Codable {
             throw BridgeError("Unsupported display adjustment.")
         }
         return packet([0x84, 0x03, rawValue, 0, UInt8(level)])
+    }
+
+    /// Write the single advertised selector, never the entire two-byte readback.
+    static func select(_ destination: DisplayConnection) -> [UInt8] {
+        input.packet([0x84, 0x03, input.rawValue, 0, destination.selector])
     }
 
     func decode(_ bytes: [UInt8]) throws -> Int {
@@ -38,13 +43,29 @@ enum DDC: UInt8, Codable {
     }
 }
 
-struct VideoInput {
+struct VideoInput: Equatable, CustomStringConvertible {
     let code: Int
 
     init(_ code: Int) { self.code = code }
 
-    // Only this complete response has been matched to a known physical cable.
-    private var knownName: String? { code == 0x1919 ? "Thunderbolt" : nil }
-    var menuTitle: String { knownName ?? "Unknown" }
-    var name: String { knownName ?? String(format: "0x%04X", code) }
+    // With both Macs connected, the high byte identifies the link that
+    // asked and the low byte identifies the picture. Both links can stay
+    // active. Only label complete replies observed on the U3224KB.
+    var source: DisplayConnection? {
+        switch code {
+        case 0x1010, 0x1910: .displayPort
+        case 0x1019, 0x1919: .thunderbolt
+        default: nil
+        }
+    }
+
+    var menuTitle: String { source?.name ?? description }
+    var name: String { source?.name ?? rawCode }
+    var rawCode: String { String(format: "0x%04X", code) }
+    var description: String { "\(source?.name ?? "Unknown") · \(rawCode)" }
+
+    func matches(_ connection: DisplayConnection?) -> Bool {
+        guard let connection else { return false }
+        return source != nil && code >> 8 == connection.selector
+    }
 }

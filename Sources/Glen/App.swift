@@ -14,13 +14,24 @@ struct Glen {
 
     @MainActor private static func runCommand() async {
         do {
-            switch Array(CommandLine.arguments.dropFirst()) {
+            let arguments = Array(CommandLine.arguments.dropFirst())
+            switch arguments {
             case ["--guard"]: try await Rollback.watch()
             case ["--status"]:
-                if DesktopDisplay.currentDell() == nil {
-                    print("Dell U3224KB · Display inactive. Skipped hardware queries.")
+                if let desktop = DesktopDisplay.currentDell() {
+                    try await Experiment(desktop: desktop).status()
                 } else {
-                    try await Experiment().status()
+                    print("Dell U3224KB · Display inactive. Skipped hardware queries.")
+                }
+            case let args where args.first == "--input" || args.first == "--switch":
+                let command = try InputCommand(args)
+                guard let desktop = DesktopDisplay.currentDell() else { throw BridgeError("U3224KB inactive.") }
+                let monitor = try await Monitor.forDesktop(desktop)
+                let result = try await monitor.input(command)
+                print(result)
+                if command == .read {
+                    print("Local connection \(monitor.identity.connection.name)")
+                    print(try SharedUSB.current())
                 }
             case ["--video-errors"]:
                 let report = try await VideoReport.recent(since: .distantPast)
@@ -50,7 +61,7 @@ struct Glen {
             case ["--test-ddc"]: try await Experiment().run(native: false, test: true)
             case ["--test-native"]: try await Experiment().run(native: true, test: true)
             case ["--bridge"]: try await Experiment().run(native: true, test: false)
-            default: throw BridgeError("Use --status, --camera-status, --video-errors, --test-ddc, --test-contrast, --test-native or --bridge.")
+            default: throw BridgeError("Use --input [displayport|thunderbolt], --switch, --status, --camera-status, --video-errors, --test-ddc, --test-contrast, --test-native or --bridge.")
             }
             exit(0)
         } catch {

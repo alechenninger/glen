@@ -74,6 +74,7 @@ class LevelRelay: ObservableObject {
 protocol PicturePanel: Actor {
     func read(_ feature: DDC) throws -> Int
     func setAndRead(_ level: Int, for feature: DDC) throws -> Int
+    func input(_ command: InputCommand) throws -> InputCommand.Result
 }
 
 extension Monitor: PicturePanel {}

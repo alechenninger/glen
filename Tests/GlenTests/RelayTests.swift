@@ -71,16 +71,34 @@ actor MemoryPanel: PicturePanel {
     private(set) var reads = [DDC]()
     private(set) var writes = [Int]()
     private(set) var contrastWrites = [Int]()
+    private let inputLink = MemoryInputLink(0x1919)
+    private let local: DisplayConnection
     private var contrast = 100
     private var value = 70
     private var locked = false
+    private var brightnessAvailable = true
 
-    func read(_ feature: DDC) -> Int {
+    init(local: DisplayConnection = .thunderbolt) {
+        self.local = local
+        if local == .displayPort { inputLink.code = 0x1010 }
+    }
+
+    var inputPackets: [[UInt8]] { inputLink.packets }
+    func joystickInput(_ code: Int) { inputLink.code = code }
+    func disableBrightness() { brightnessAvailable = false }
+
+    func input(_ command: InputCommand) throws -> InputCommand.Result {
+        try command.perform(on: inputLink, local: local)
+    }
+
+    func read(_ feature: DDC) throws -> Int {
         reads.append(feature)
         switch feature {
-        case .brightness: return value
+        case .brightness:
+            guard brightnessAvailable else { throw BridgeError("Brightness unavailable.") }
+            return value
         case .contrast: return contrast
-        case .input: return 0x1919
+        case .input: return inputLink.code ?? 0
         case .firmware: return 0x4107
         }
     }

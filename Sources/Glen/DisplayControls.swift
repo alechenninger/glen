@@ -19,7 +19,9 @@ struct DisplayControls: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            if display.inactive {
+            if display.switching {
+                Text("Switching input…").foregroundStyle(.secondary)
+            } else if display.inactive {
                 VStack(alignment: .leading, spacing: 5) {
                     PanelLabel(title: "Display inactive", symbol: "pause.circle")
                     Text("Controls resume automatically.")
@@ -29,14 +31,6 @@ struct DisplayControls: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             } else if let brightness = display.brightness {
                 HardwareSlider(title: "Brightness", symbol: "sun.max.fill", relay: brightness)
-                HStack {
-                    Text(watch.started == nil ? "Input Source" : "Auto-refresh paused")
-                    Spacer()
-                    Text(display.input?.menuTitle ?? (display.loading ? "Reading…" : "Unavailable")).lineLimit(1)
-                }
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-                .help(display.input?.name ?? "Active video input, read from the monitor")
             } else if let problem = display.problem {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(problem).lineLimit(2)

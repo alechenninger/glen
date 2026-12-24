@@ -45,7 +45,7 @@ struct Native {
         var displays = [CGDirectDisplayID](repeating: 0, count: 2)
         guard CGGetOnlineDisplayList(2, &displays, &count) == .success, count == 1,
               CGDisplayVendorNumber(displays[0]) == (temporary ? 0x0610 : 0x10ac),
-              CGDisplayModelNumber(displays[0]) == (temporary ? 0x9227 : 0x42b0),
+              CGDisplayModelNumber(displays[0]) == (temporary ? 0x9227 : identity.connection.rawValue),
               CGDisplaySerialNumber(displays[0]) == identity.serial,
               CGDisplayIsAsleep(displays[0]) == 0 else {
             throw BridgeError("Expected this U3224KB as the only awake display.")

@@ -1,6 +1,6 @@
 # Glen design notes
 
-[Glen](README.md) controls the U3224KB backlight and contrast over DDC/CI. The menu and the [native brightness slider experiment](Docs/NativeBrightness.md) share the logic for combining rapid brightness changes. Only the experiment changes how macOS identifies the display.
+[Glen](README.md) controls the U3224KB backlight, contrast and video input over DDC/CI. The monitor handles USB routing. The menu and the [native brightness slider experiment](Docs/NativeBrightness.md) share the logic for combining rapid brightness changes. Only the experiment changes how macOS identifies the display.
 
 ## Panel design
 
@@ -8,19 +8,38 @@ AppKit attaches an [NSMenu](https://developer.apple.com/documentation/appkit/nss
 
 The menu bar uses a monochrome sunrise symbol. The menu itself opens with two lines of text for Glen and the display details. Finder gets a simplified sunrise at 16 and 32 points and the full monitor at larger icon sizes. Both images fill the square so macOS can round the corners. The README keeps its own rounded artwork.
 
-The 0.2 panel expanded in place. Collapsing a section could leave its top edge below the menu bar. The main menu now reserves a stable area for brightness and the active input even while the monitor is responding. Picture details and webcam controls have independent submenus. Only the webcam item changes height as manual controls and diagnostics appear. AppKit positions all three menus.
+The 0.2 panel expanded in place. Collapsing a section could leave its top edge below the menu bar. The main menu now reserves a stable area for brightness and the active input even while the monitor is responding. Input selection, picture details and webcam controls have independent submenus. Only the webcam item changes height as manual controls and diagnostics appear. AppKit positions all menus.
 
-Glen checks brightness every two seconds while the main menu is open and contrast while the picture submenu is open. Closing the menu stops polling and allows a pending user edit to finish. An explicitly enabled [USB watch](Docs/WebcamTroubleshooting.md) belongs to the app and continues until disabled or the app quits. Starting a watch cancels the polling task and suppresses automatic display reads on subsequent menu opens. Explicit display refreshes and edits remain available.
+Glen checks brightness and video input every two seconds while the main menu is open and contrast while the picture submenu is open. Closing the menu stops polling and allows a pending user edit to finish. An explicitly enabled [USB watch](Docs/WebcamTroubleshooting.md) belongs to the app and continues until disabled or the app quits. Starting a watch cancels the polling task and suppresses automatic display reads on subsequent menu opens. Explicit display refreshes and edits remain available.
 
 ### Screen Sharing and display sleep
 
-During a virtual-only Screen Sharing session, the monitor remained on Thunderbolt at 40 Gb/s and its external display service was still present. Core Graphics listed only the virtual desktop. The menu checks for exactly one active, awake U3224KB among the online displays, then matches its serial to the hardware EDID. A virtual main screen can coexist with an active U3224KB. The native brightness experiment retains its separate single-display restriction.
+During a virtual-only Screen Sharing session, the monitor remained on Thunderbolt at 40 Gb/s and its external display service was still present. Core Graphics listed only the virtual desktop. The menu and input commands check for exactly one active, awake U3224KB among the online displays, then match its product and serial to the hardware EDID. A virtual main screen or a built-in display can coexist with an active U3224KB. The native brightness experiment requires a single display on Thunderbolt.
 
 Opening the menu, changing screen configuration and polling all recheck this selection. A change retires the old sliders, discards pending edits and clears readings. The display actor also checks the active screen before sending each DDC packet. Returning to the physical desktop starts with a fresh hardware read. Closing the menu or switching desktops never restores a saved brightness value.
 
-An earlier design study included presets, which are out of scope. Input switching needs a verified second source and a way back to the Mac.
+An earlier design study included presets, which are out of scope.
 
-Leave audio to macOS. The selected USB audio device already exposes volume and mute for both output and input. Keyboard shortcuts or [App Intents](https://developer.apple.com/videos/play/wwdc2025/260/) could be added independently of the native brightness experiment.
+Leave audio to macOS. The selected USB audio device already exposes volume and mute for both output and input. [App Intents](https://developer.apple.com/videos/play/wwdc2025/260/) could be added independently of the native brightness experiment.
+
+### Switching computers
+
+The menu, global shortcut and [CLI](README.md#command-line) use one input command. Each request reads VCP `0x60` again before deciding whether to send a single absolute selection. Unknown replies and mismatches with the local EDID block writes. Selecting the current source is a no-op. The shortcut runs on key release and only switches away from the Mac on screen. A named selection can also reclaim the panel over a connection that remains active.
+
+| Local connection | Video on screen | Observed reply |
+| --- | --- | --- |
+| Mini DisplayPort | Mini DisplayPort | `0x1010` |
+| Mini DisplayPort | Thunderbolt | `0x1019` |
+| Thunderbolt | Mini DisplayPort | `0x1910` |
+| Thunderbolt | Thunderbolt | `0x1919` |
+
+Both Macs could still read the Dell while it showed the other computer. The high byte of each observed reply identified the connection used to ask, and the low byte identified the picture. This allowed the Studio to bring the display back after the shared keyboard moved away. A Core Graphics notification alone cannot track the current input. The menu polls for changes made with the joystick and discards old slider requests when it switches. The DDC link can disappear after a write, so Glen reports the request and leaves confirmation to the next independent read.
+
+With the [Dell USB assignment](README.md#switching-computers) in place, the same shortcut on both Macs completed round trips with the MacBook lid open and closed. The Moonlander on rear USB-A moved with the picture. The Studio also observed the webcam, audio and Ethernet detach and reattach. The Ethernet prompt blocked a switch until answered. Glen never changes network settings or sends vendor-specific USB commands.
+
+The locked MacBook accepted the shared keyboard at login, and the shortcut worked again after unlock. In a separate sleep test, the power log showed `Sleep`, then `DarkWake` three seconds later. Full `Wake` occurred about a second after USB detached from the Studio. The MacBook was already in a background wake at the handoff, so this test doesn’t establish whether a switch can wake a Mac directly from deep sleep.
+
+Glen passively looks for the Dell audio and webcam devices below the USB 2 and USB 3 hubs respectively. An open `IOMedia` entry under a recognized hub blocks switching. This check only covers devices visible locally. A missing identifying device or a disk mounted on the other computer can escape detection. Always eject shared drives first.
 
 ### Wake on approach
 
@@ -52,8 +71,8 @@ The test machine was an Apple silicon Mac Studio running macOS 27.2.1. macOS ide
 | --- | --- | --- |
 | Brightness | VCP `0x10` reported 70/100. | Enabled after a 70 → 69 → 70 test. Two reads confirmed restoration. |
 | Contrast | `0x12` read 100/100 repeatedly. | Enabled after a 100 → 99 → 100 test. Two reads confirmed restoration. |
-| Video input | `0x60` read `0x1919` on Thunderbolt. The monitor advertised `0x19`, `0x10`, and `0x11`. | Preserve both response bytes. Confirm Mini DisplayPort and HDMI labels with the monitor's joystick and a second source before offering switching. |
-| Vendor-specific codes | `0xE7` read `0x4000`, `0xE8` read `0x0011`, and `0xE9` read `0x0000`. The function of these codes is unverified. | Keep KVM control separate from video selection. Verify USB assignments and a physical way back before any change. A switch can disconnect storage, the keyboard, or the mouse. |
+| Video input | The monitor advertised `0x19`, `0x10`, and `0x11`. [Two connected Macs](#switching-computers) confirmed Mini DisplayPort and Thunderbolt. | Preserve both response bytes. Offer only the two verified sources. |
+| Vendor-specific codes | `0xE7` read `0x4000`, `0xE8` read `0x0011`, and `0xE9` read `0x0000`. The function of these codes is unverified. | Leave these codes untouched. Use the Dell’s assigned USB upstream ports. |
 | Color | `0x14` read `0x05` and `0xE2` read `0x00`. | Map codes to on-screen preset names before exposing them. |
 | Audio | Monitor volume `0x62` read 19/100. Core Audio reports settable channel volumes and master mute on both USB endpoints named U3224KB/A. The DisplayPort output lacked those properties. | Prefer the active USB path. No audio changes were made. |
 | Camera | macOS enumerated a UVC webcam with USB ID `413C:C03D`. | Read zoom 100–500, focus 1–1023, and white balance 2800–7500 K. Both automatic modes were on, anti-flicker was 60 Hz and the link was 5 Gb/s. Zoom was verified at 1.00× → 1.01× → 1.00×. Vendor-specific framing, field of view and HDR are deferred. |
@@ -67,9 +86,9 @@ The brightness and contrast tests left resolution, scaling, refresh rate, HDR st
 
 The [automated tests](README.md#build-and-test) run without a monitor. To check the packaged app, open each submenu, dismiss the menu with a submenu open, then reopen it. The main menu should stay under its icon as readings load and the webcam controls change height.
 
-**To test wake on approach**, put the display to sleep with the Mac awake. Step away for 20–30 seconds and return without touching the keyboard or mouse. Compare the switch off and on. When the submenu reports that Glen is blocking events, the display should stay dark until you press a key. Check that the webcam is still available. Quit and reopen Glen to check the saved preference. After a KVM round trip, check that the switch returns to blocking when the Dell’s USB devices come back.
+The menu and CLI serialize DDC transactions with a per-user file lock. The read-only display checks work with a built-in screen alongside the Dell. Webcam checks work independently.
 
-Quit the menu bar app before running a command unless you’re using `--video-errors`. Display checks require the U3224KB to be the only online display. Webcam checks work independently.
+**To test wake on approach**, put the display to sleep with the Mac awake. Step away for 20–30 seconds and return without touching the keyboard or mouse. Compare the switch off and on. When the submenu reports that Glen is blocking events, the display should stay dark until you press a key. Check that the webcam is still available. Quit and reopen Glen to check the saved preference. After a KVM round trip, check that the switch returns to blocking when the Dell’s USB devices come back.
 
 To inspect the display, run this command from the project folder.
 
@@ -80,10 +99,19 @@ Glen.app/Contents/MacOS/Glen --status
 | Read-only option | What it checks |
 | --- | --- |
 | `--status` | Reports an inactive display without hardware queries. For an active display, reads brightness, contrast, input, firmware code, display mode, ICC fingerprint, and native brightness support. |
+| `--input` | Reports the video input with both VCP bytes, the local connection and any recognized local Dell USB devices. |
 | `--camera-status` | Reads webcam settings, allowed ranges, and USB link speed. |
 | `--video-errors` | Reads USB video error times and the last stream format from the past hour of local logs without contacting the camera. |
 
-**The following tests change hardware settings.** Use 6144 × 3456 at 60 Hz with HDR off. Start with the setting above zero and leave the controls alone until the test finishes.
+**To test switching**, follow the [two-Mac setup](README.md#switching-computers), eject shared drives and keep the joystick available. Compare `--input` on each Mac with the picture and keyboard destination. Select each input by name, then test the shortcut on both Macs. Check a MacBook with the lid open and closed, and confirm how to wake and unlock it when necessary. If the screen stays on the first Mac, check for a pending Ethernet prompt before issuing another command.
+
+For a sleep test, compare `Sleep` and `Wake` times on the receiving Mac with the handoff. A missing login prompt is inconclusive because macOS supports a [delay before requiring a password](https://support.apple.com/guide/mac-help/mchlp2270/mac). This command shows recent power events without process details.
+
+```sh
+pmset -g log | awk '$4 ~ /^(Sleep|DarkWake|Wake)$/ && $5 != "Requests" {print $1,$2,$4}' | tail -8
+```
+
+**The following brightness and contrast tests change hardware settings.** Quit the menu bar app and use the Dell as the only online display at 6144 × 3456 at 60 Hz with HDR off. Start with the setting above zero and leave the controls alone until the test finishes.
 
 - `--test-ddc` lowers brightness by one point, restores it, and checks the return report without changing the display identity.
 - `--test-contrast` lowers contrast by one point, uses the rollback process to restore it, and verifies both contrast and brightness.
@@ -98,15 +126,18 @@ Invalidate the display connection on sleep or disconnection. Recheck the display
 
 ### Transport observations
 
-The temporary native probe matched the external `DCPAVServiceProxy` by EDID vendor and model, using `IOAVServiceCreateWithService` and `IOAVServiceCopyEDID`. The tested display had vendor `0x10AC`, product `0x42B0`, and name `DELL U3224KB`. Glen uses only system frameworks for these operations.
+The temporary native probe matched the external `DCPAVServiceProxy` by EDID vendor and model, using `IOAVServiceCreateWithService` and `IOAVServiceCopyEDID`. The tested display had vendor `0x10AC` and name `DELL U3224KB`. It reported product `0x42B0` over Thunderbolt and `0x42AC` over Mini DisplayPort. Glen uses only system frameworks for these operations.
 
 | Operation | Sequence that worked here |
 | --- | --- |
 | Get VCP | Wait 60 ms, send the same Get request twice 60 ms apart, then wait 60 ms and read 12 bytes. Use I²C chip address `0x37` and data address `0x51`. Validate the declared frame length, checksum, reply opcode, result, and echoed feature. |
 | Set brightness or contrast | Send the same absolute level twice 60 ms apart. Wait 210 ms after the second request, then use the paired Get sequence to verify. This timing worked, but the minimum delay is unknown. |
+| Set video input | Choose VCP `0x60` with `0x0010` for Mini DisplayPort or `0x0019` for Thunderbolt. Send once from Mini DisplayPort. From Thunderbolt send the identical packet twice 60 ms apart. No retry or immediate readback. |
 | Capabilities | Use paired requests with an advancing offset. Validate the echoed offset and checksum, and collect up to 32 payload bytes per reply. |
 
-In a controlled comparison across brightness, contrast, input, and volume, paired Get requests returned **12 valid replies out of 12**. Single requests returned **12 empty replies out of 12**. For brightness, single writes reported transport success twice while readback stayed at 70. Paired writes with a longer wait produced the verified 70 → 69 → 70 result. Never automatically repeat a toggle or a switch.
+In a controlled comparison across brightness, contrast, input, and volume, paired Get requests returned **12 valid replies out of 12**. Single requests returned **12 empty replies out of 12**. For brightness, single writes reported transport success twice while readback stayed at 70. Paired writes with a longer wait produced the verified 70 → 69 → 70 result.
+
+On the MacBook, single input writes from the menu and CLI both reported success without switching the picture or showing a prompt. With a pair of identical absolute packets over Thunderbolt, Glen switched the picture and USB devices back to the Studio. Both packets carry the one destination chosen at the start of the transaction. Never automatically repeat a toggle or a switch.
 
 [BrightnessBar](https://github.com/Webdrian/BrightnessBar#technical-notes) also reports that sending a read request twice improved reliability on Apple silicon. The delays in the table worked on this U3224KB and may vary with the display and connection.
 

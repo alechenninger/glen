@@ -10,14 +10,18 @@ import Testing
     #expect(throws: BridgeError.self) { try DDC.contrast.decode(badMaximum) }
 }
 
-@Test func inputPreservesBothBytesAndCannotBeWritten() throws {
+@Test func inputPreservesBothBytesAndCannotBeWrittenAsALevel() throws {
     #expect(DDC.input.get == [0x82, 1, 0x60, 0xdc])
     let reply: [UInt8] = [0x6e, 0x88, 2, 0, 0x60, 0, 0, 0, 0x19, 0x19, 0xd4]
     let value = try DDC.input.decode(reply)
     #expect(value == 0x1919)
     #expect(VideoInput(value).name == "Thunderbolt")
-    #expect(VideoInput(0x1019).name == "0x1019")
-    #expect(VideoInput(0x1019).menuTitle == "Unknown")
+    #expect(VideoInput(0x1019).rawCode == "0x1019")
+    #expect(VideoInput(0x1019).menuTitle == "Thunderbolt")
+    #expect(VideoInput(0x1010).menuTitle == "Mini DisplayPort")
+    #expect(VideoInput(0x1910).menuTitle == "Mini DisplayPort")
+    #expect(VideoInput(0x1119).menuTitle == "Unknown · 0x1119")
+    #expect(VideoInput(0x1119).name == "0x1119")
     #expect(VideoInput(value).menuTitle == "Thunderbolt")
     #expect(throws: BridgeError.self) { try DDC.input.set(0x19) }
     #expect(throws: BridgeError.self) { try DDC.input.decode(Array(reply.dropLast())) }

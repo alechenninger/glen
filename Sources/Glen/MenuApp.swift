@@ -9,6 +9,7 @@ enum MenuApp {
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
         let controller = StatusMenu()
+        controller.shortcut.restore()
         controller.presence.restore()
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.button?.image = statusIcon
@@ -21,18 +22,21 @@ enum MenuApp {
 }
 
 /// AppKit owns placement, keyboard navigation, highlighting and dismissal.
-/// Keep the root's geometry independent of both submenus and asynchronous reads.
+/// Keep the root's geometry independent of submenus and asynchronous reads.
 @MainActor
 final class StatusMenu: NSObject, NSMenuDelegate {
     let menu = NSMenu(title: "Glen")
+    let shortcut = ShortcutSettings()
     let presence: PresenceControl
+    private let inputs = NSMenu(title: "Input Source")
     private let picture = NSMenu(title: "Picture & Display")
     private let camera = NSMenu(title: "Webcam")
     private let display: DisplayModel
     private let webcam: WebcamModel
     // An explicitly started USB watch can outlive the menu bar popover.
     private let watch: USBWatch
-    private var displayTask: Task<Void, Never>?
+    private(set) var displayTask: Task<Void, Never>?
+    private(set) var switchTask: Task<Void, Never>?
     private var subscriptions = Set<AnyCancellable>()
     private var showingMenu = false
     private var showingPicture = false
@@ -45,7 +49,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         self.watch = watch
         self.presence = presence
         super.init()
-        for list in [menu, picture, camera] {
+        for list in [menu, inputs, picture, camera] {
             list.autoenablesItems = false
             list.delegate = self
         }
@@ -62,8 +66,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
         menu.addItem(hosted("Glen", height: 44, content: DisplayHeader(display: display)))
         menu.addItem(.separator())
-        menu.addItem(hosted("Brightness and input", height: 76, content: DisplayControls(display: display, watch: watch)))
+        menu.addItem(hosted("Brightness", height: 56, content: DisplayControls(display: display, watch: watch)))
         menu.addItem(.separator())
+        addSubmenu(inputs)
         addSubmenu(picture)
         addSubmenu(camera)
         menu.addItem(.separator())
@@ -71,6 +76,22 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         command("Displays Settings…", key: ",", action: #selector(openSettings))
         menu.addItem(.separator())
         command("Quit Glen", key: "q", action: #selector(quit))
+
+        for source in DisplayConnection.allCases {
+            let item = inputs.addItem(withTitle: source.name, action: #selector(selectInput), keyEquivalent: "")
+            item.target = self
+            item.representedObject = source
+        }
+        inputs.addItem(.separator())
+        inputs.addItem(shortcut.item)
+        shortcut.onRelease = { [weak self] in self?.switchInput(.switchComputer) }
+        display.$input.combineLatest(display.$inactive, display.$loading, display.$switching)
+            .combineLatest(watch.$started)
+            .sink { [weak self] state, started in
+                let (input, inactive, loading, switching) = state
+                self?.updateInputs(input, inactive: inactive, loading: loading,
+                                   switching: switching, paused: started != nil)
+            }.store(in: &subscriptions)
 
         picture.addItem(hosted("Contrast and display details", height: 175,
                                content: PictureControls(display: display)))
@@ -162,7 +183,10 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
     private func loadDisplay(poll: Bool) {
         displayTask?.cancel()
-        displayTask = Task { [weak self, display] in
+        displayTask = Task { [weak self, display, switchTask] in
+            // A user can reopen the menu while the previous selection is
+            // still in flight. Defer that new read until the old link retires.
+            await switchTask?.value
             guard !Task.isCancelled else { return }
             await display.connect()
             // A separately submitted write finishes even if the user clicks away
@@ -171,6 +195,47 @@ final class StatusMenu: NSObject, NSMenuDelegate {
                 do { try await Task.sleep(for: .seconds(2)) } catch { return }
                 await display.poll(includeContrast: self?.showingPicture == true)
             }
+        }
+    }
+
+    private func updateInputs(_ input: VideoInput?, inactive: Bool, loading: Bool, switching: Bool, paused: Bool) {
+        let item = menu.item(withTitle: inputs.title)
+        if switching { item?.subtitle = "Switching…" }
+        else if inactive { item?.subtitle = "Display inactive" }
+        else if paused { item?.subtitle = input.map { "\($0.name) · Refresh paused" } ?? "Refresh paused" }
+        else { item?.subtitle = input?.menuTitle ?? (loading ? "Reading…" : "Unavailable") }
+        item?.toolTip = input?.rawCode
+        for choice in inputs.items {
+            guard let source = choice.representedObject as? DisplayConnection else { continue }
+            choice.state = input?.source == source ? .on : .off
+            choice.isEnabled = !inactive && !switching && choice.state == .off &&
+                input?.matches(display.connection) == true
+        }
+    }
+
+    @objc private func selectInput(_ sender: NSMenuItem) {
+        guard sender.isEnabled, let destination = sender.representedObject as? DisplayConnection else { return }
+        switchInput(.select(destination))
+    }
+
+    private func switchInput(_ command: InputCommand) {
+        guard switchTask == nil else { return }
+        if showingMenu { menu.cancelTracking() }
+        displayTask?.cancel()
+        webcam.cancelRead()
+        // The menu closes when an item is chosen. Only polling belongs to
+        // that menu session, so keep this command alive through dismissal.
+        switchTask = Task { [weak self, display] in
+            do {
+                _ = try await display.switchInput(command)
+            } catch {
+                let alert = NSAlert()
+                alert.messageText = "Couldn’t switch the Dell input"
+                alert.informativeText = error.localizedDescription
+                NSApp.activate()
+                alert.runModal()
+            }
+            self?.switchTask = nil
         }
     }
 

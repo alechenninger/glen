@@ -7,6 +7,7 @@ actor Monitor {
     let identity: DisplayIdentity
     private let expected: [UInt8]
     private let desktop: DesktopDisplay?
+    private var retired = false
 
     init(identity: DisplayIdentity, temporary: Bool = false, desktop: DesktopDisplay? = nil) {
         self.identity = identity
@@ -14,7 +15,7 @@ actor Monitor {
         self.desktop = desktop
     }
 
-    static func forMenu(_ desktop: DesktopDisplay) async throws -> Monitor {
+    static func forDesktop(_ desktop: DesktopDisplay) async throws -> Monitor {
         try await Task.detached {
             try desktop.requireActive()
             let identity = try discover()
@@ -24,14 +25,23 @@ actor Monitor {
     }
 
     func read(_ feature: DDC = .brightness) throws -> Int {
-        try Link.find(expected, desktop: desktop).read(feature)
+        try transaction { try $0.read(feature) }
     }
 
     func setAndRead(_ level: Int, for feature: DDC = .brightness) throws -> Int {
-        let link = try Link.find(expected, desktop: desktop)
-        try link.sendTwice(feature.set(level))
-        usleep(210_000)
-        return try link.read(feature)
+        try transaction { link in
+            try link.sendTwice(feature.set(level))
+            usleep(210_000)
+            return try link.read(feature)
+        }
+    }
+
+    func input(_ command: InputCommand) throws -> InputCommand.Result {
+        guard let desktop, desktop.matches(identity) else { throw BridgeError("U3224KB inactive.") }
+        let result = try transaction { try command.perform(on: $0, local: identity.connection) }
+        // Reject any old slider commits already queued on this actor.
+        if case .requested = result { retired = true }
+        return result
     }
 
     static func discover() throws -> DisplayIdentity {
@@ -47,11 +57,22 @@ actor Monitor {
         if (try? Link.find(identity.original)) != nil { return }
         try Link.find(identity.temporary).override(nil)
     }
+
+    /// The CLI and the menu have separate actors. Keep each complete request
+    /// and reply together on the bus, even when the menu is already polling.
+    private func transaction<T>(_ body: (Link) throws -> T) throws -> T {
+        guard !retired else { throw BridgeError("The display input changed. Refresh the display.") }
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent("com.alechenninger.Glen.ddc").path
+        let fd = Darwin.open(path, O_CREAT | O_RDWR | O_EXLOCK | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { throw BridgeError("Couldn’t lock the display connection.") }
+        defer { close(fd) }
+        return try body(Link.find(expected, desktop: desktop))
+    }
 }
 
 /// Rediscover the service after reconfiguration. Never issue an operation to a
 /// service selected by enumeration order or to another monitor of the same model.
-private struct Link {
+private struct Link: InputLink {
     let service: CFTypeRef
     let bytes: [UInt8]
     let desktop: DesktopDisplay?
@@ -105,16 +126,21 @@ private struct Link {
         throw BridgeError("The display did not reply.")
     }
 
+    func sharedUSB() throws -> SharedUSB { try SharedUSB.current() }
+
     func sendTwice(_ packet: [UInt8]) throws {
+        try sendOnce(packet)
+        try sendOnce(packet)
+    }
+
+    func sendOnce(_ packet: [UInt8]) throws {
         let api = try AV.api.get()
-        for _ in 0..<2 {
-            usleep(60_000)
-            // A slider commit may already be queued when the desktop changes.
-            // Keep this check next to each transfer, including the paired send.
-            try desktop?.requireActive()
-            try packet.withUnsafeBytes {
-                try check(api.write(service, 0x37, 0x51, $0.baseAddress!, UInt32($0.count)))
-            }
+        usleep(60_000)
+        // A slider commit may already be queued when the desktop changes.
+        // Keep this check next to each transfer, including the paired send.
+        try desktop?.requireActive()
+        try packet.withUnsafeBytes {
+            try check(api.write(service, 0x37, 0x51, $0.baseAddress!, UInt32($0.count)))
         }
     }
 

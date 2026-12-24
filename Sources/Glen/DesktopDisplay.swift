@@ -1,7 +1,7 @@
 import CoreGraphics
 import Foundation
 
-/// A connected Thunderbolt device can remain discoverable while Screen Sharing
+/// A connected display can remain discoverable while Screen Sharing
 /// uses only a virtual desktop. Check the screens macOS is actually driving.
 struct DesktopDisplay: Equatable, Sendable {
     let id: CGDirectDisplayID
@@ -30,7 +30,7 @@ struct DesktopDisplay: Equatable, Sendable {
     }
 
     func matches(_ identity: DisplayIdentity) -> Bool {
-        isActiveDell && serial == identity.serial
+        isActiveDell && model == identity.connection.rawValue && serial == identity.serial
     }
 
     func requireActive() throws {
@@ -38,6 +38,6 @@ struct DesktopDisplay: Equatable, Sendable {
     }
 
     private var isActiveDell: Bool {
-        active && !asleep && vendor == 0x10ac && model == 0x42b0
+        active && !asleep && vendor == 0x10ac && DisplayConnection(rawValue: model) != nil
     }
 }

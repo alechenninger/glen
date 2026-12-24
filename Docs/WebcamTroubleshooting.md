@@ -1,6 +1,8 @@
 # Troubleshoot webcam interruptions
 
-If the U3224KB webcam briefly shows a gray, distorted, or frozen image, **try another Thunderbolt cable first**. The cable was the likely cause of the interruptions on the setup used to test [Glen](../README.md). The same symptoms can have other causes.
+If the U3224KB webcam briefly shows a gray, distorted, or frozen image, **check which Mac owns the Dell’s USB devices**. [Switching inputs](../README.md#switching-computers) can disconnect the webcam even when macOS still sees the display. On Mini DisplayPort, check the separate USB upstream cable.
+
+For interruptions on a steady Thunderbolt connection, **try another Thunderbolt cable first**. The cable was the likely cause of the interruptions on the setup used to test [Glen](../README.md). The same symptoms can have other causes.
 
 ## Compare cables
 
